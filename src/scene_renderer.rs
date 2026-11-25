@@ -13,10 +13,6 @@
 //! for a given output is set by that output's physical size scaled by the configuration item
 //! for the `convergence_plane_to_pixel_ratio`.  Windows appear at the convergence plane for
 //! the output they start on, but can be moved in 3D space thereafter. (TODO: actually make this true)
-//!
-//! This module only holds the renderer-side half of the scene: GPU resources that are tied
-//! to one renderer and are pure caches. Where windows are placed in 3D is compositor
-//! state and lives in [`crate::scene_layout`].
 
 use std::{collections::HashMap, num::NonZeroU32, mem::offset_of, rc::Rc};
 

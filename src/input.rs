@@ -66,8 +66,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             InputEvent::PointerMotion { event, .. } => {
                 let pointer = self.seat.get_pointer().unwrap();
 
-                let mut location = self.clamp_coords(pointer.current_location() + event.delta());
-                location = self.clamp_coords(location);
+                let location = self.clamp_coords(pointer.current_location() + event.delta());
 
                 let serial = SERIAL_COUNTER.next_serial();
                 let under = self.surface_under(location);
