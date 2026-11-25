@@ -135,7 +135,7 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
     state
         .shm_state
         .update_formats(state.backend_data.renderer.shm_formats());
-    state.space.map_output(&output, (0, 0));
+    state.window_store.add_output(&output, (0, 0));
 
     unsafe { std::env::set_var("WAYLAND_DISPLAY", &state.socket_name) };
 
@@ -169,7 +169,7 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
         let result = event_loop.dispatch(Some(Duration::from_millis(16)), &mut state);
         match result {
             Ok(_) => {
-                state.space.refresh();
+                state.window_store.refresh();
                 state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();
             }
@@ -192,9 +192,16 @@ fn render_frame(state: &mut State<X11Data>, output: &Output) -> bool {
 
     let backend_data = &mut state.backend_data;
 
-    let scene_element = backend_data
-        .scene_renderer
-        .prepare(&mut backend_data.renderer, &state.space, output, &mut state.outputs_camera_vp);
+    let scene_element = match state.window_store.output_geometry(output) {
+        Some(output_geo) => backend_data.scene_renderer.prepare(
+            &mut backend_data.renderer,
+            state.window_store.placed_windows(),
+            output,
+            output_geo,
+            &mut state.outputs_camera_vp,
+        ),
+        None => None,
+    };
 
     let (mut buffer, age) = match backend_data.surface.buffer() {
         Ok(b) => b,
@@ -232,7 +239,7 @@ fn render_frame(state: &mut State<X11Data>, output: &Output) -> bool {
             }
 
             let now = state.start_time.elapsed();
-            state.space.elements().for_each(|window| {
+            state.window_store.windows().for_each(|window| {
                 window.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
             });
 

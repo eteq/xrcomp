@@ -35,7 +35,7 @@ use smithay::{
             utils::CommitCounter,
         },
     },
-    desktop::{Space, Window},
+    desktop::Window,
     output::Output,
     utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
 };
@@ -105,12 +105,17 @@ impl SceneRenderer {
 
     /// Re-render any damaged window textures and build the element that draws the scene.
     ///
+    /// `windows` are the windows to draw, back to front, each with the location of its
+    /// geometry origin on the 2D plane (see `WindowStore::placed_windows`). `output_geo` is
+    /// the output's rectangle on that same plane.
+    ///
     /// Must be called outside of a frame, since it binds and renders into the window textures.
-    pub fn prepare(
+    pub fn prepare<'a>(
         &mut self,
         renderer: &mut GlowRenderer,
-        space: &Space<Window>,
+        windows: impl IntoIterator<Item = (&'a Window, Point<i32, Logical>)>,
         output: &Output,
+        output_geo: Rectangle<i32, Logical>,
         outputs_camera_vp: &mut HashMap<OutputKey, (Mat4, Mat4)>,
     ) -> Option<SceneElement> {
         if self.scenegl.is_none() {
@@ -127,15 +132,15 @@ impl SceneRenderer {
             }
         }
 
-        let output_geo = space.output_geometry(output)?;
         let scale = Scale::from(output.current_scale().fractional_scale());
 
-        self.windows.retain(|window, _| space.elements().any(|w| w == window));
+        let placed: Vec<(&Window, Point<i32, Logical>)> = windows.into_iter().collect();
+        self.windows.retain(|window, _| placed.iter().any(|(w, _)| *w == window));
 
-        // `Space::elements` is back to front, which is the order to draw in while all
+        // `placed` is back to front, which is the order to draw in while all
         // windows are on the same plane.
         let mut windowmodels = Vec::new();
-        for window in space.elements() {
+        for &(window, location) in &placed {
             let bbox = window.bbox_with_popups();
             if bbox.is_empty() {
                 continue;
@@ -150,13 +155,10 @@ impl SceneRenderer {
 
             // World units are logical pixels, with x right, y up and z out of the screen
             // (toward the viewer); a right-handed system,
-            // `Space` coordinates are y-down, so a `Space` point (x, y) sits at world
+            // 2D plane coordinates are y-down, so a plane point (x, y) sits at world
             // (x, -y, 0).
-            // The surface origin sits at the window's space location minus its geometry
-            // offset (as in `Space`), and the texture covers `bbox` relative to that origin.
-            let Some(location) = space.element_location(window) else {
-                continue;
-            };
+            // The surface origin sits at the window's plane location minus its geometry
+            // offset, and the texture covers `bbox` relative to that origin.
             let origin = location - window.geometry().loc + bbox.loc;
             // The unit quad (see `QUAD_ANCHOR`) hangs down from its top-left corner, so
             // translating it to the origin's world position puts the window's top-left there.
@@ -206,7 +208,7 @@ impl SceneRenderer {
         // from the distance at which that rectangle exactly fills the view.
         let w: f32 = output_geo.size.w as f32;
         let h = output_geo.size.h as f32;
-        // The output's `Space` rectangle, converted to world (y-up) coordinates.
+        // The output's 2D plane rectangle, converted to world (y-up) coordinates.
         let center = Vec3::new(output_geo.loc.x as f32 + w / 2.0, -(output_geo.loc.y as f32 + h / 2.0), 0.0);
         let distance = (h / 2.0) / (FOV_Y / 2.0).tan();
 

@@ -256,7 +256,7 @@ pub fn run_udev(ipc_socket_name: Option<String>) {
         let result = event_loop.dispatch(Some(Duration::from_millis(16)), &mut state);
         match result {
             Ok(_) => {
-                state.space.refresh();
+                state.window_store.refresh();
                 state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();
             }
@@ -326,7 +326,7 @@ impl State<UdevData> {
         let global = output.create_global::<State<UdevData>>(&self.display_handle);
         output.set_preferred(wl_mode);
         output.change_current_state(Some(wl_mode), None, None, Some((0, 0).into()));
-        self.space.map_output(&output, (0, 0));
+        self.window_store.add_output(&output, (0, 0));
 
         let backend = &mut self.backend_data;
         let drm_output = match backend.drm_output_manager.lock().initialize_output::<_, OutputElement>(
@@ -342,7 +342,7 @@ impl State<UdevData> {
             Err(err) => {
                 warn!("Failed to initialize drm output for {}: {}", output_name, err);
                 self.display_handle.remove_global::<State<UdevData>>(global);
-                self.space.unmap_output(&output);
+                self.window_store.remove_output(&output);
                 return;
             }
         };
@@ -361,7 +361,7 @@ impl State<UdevData> {
 
     fn connector_disconnected(&mut self, _connector: connector::Info, crtc: crtc::Handle) {
         if let Some(surface) = self.backend_data.surfaces.remove(&crtc) {
-            self.space.unmap_output(&surface.output);
+            self.window_store.remove_output(&surface.output);
             self.display_handle.remove_global::<State<UdevData>>(surface.global);
         }
     }
@@ -388,7 +388,16 @@ impl State<UdevData> {
             .build_render_element(cursor_pos, scale);
 
         let backend = &mut self.backend_data;
-        let scene_element = backend.scene_renderer.prepare(&mut backend.renderer, &self.space, &output, &mut self.outputs_camera_vp);
+        let scene_element = match self.window_store.output_geometry(&output) {
+            Some(output_geo) => backend.scene_renderer.prepare(
+                &mut backend.renderer,
+                self.window_store.placed_windows(),
+                &output,
+                output_geo,
+                &mut self.outputs_camera_vp,
+            ),
+            None => None,
+        };
         let elements = collect_output_elements(cursor_element, scene_element);
 
         let Some(surface) = self.backend_data.surfaces.get_mut(&crtc) else {
@@ -405,7 +414,7 @@ impl State<UdevData> {
                     return;
                 }
                 let now = self.start_time.elapsed();
-                self.space.elements().for_each(|window| {
+                self.window_store.windows().for_each(|window| {
                     window.send_frame(&output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
                 });
             }

@@ -5,6 +5,7 @@ mod compositor_ipc;
 mod render_helpers;
 mod scene_renderer;
 mod state;
+mod window_store;
 
 #[cfg(not(any(feature = "udev", feature = "winit", feature = "x11")))]
 compile_error!("No xrcomp backend is enabled. Please enable one of 'udev', 'winit', or 'x11'.");

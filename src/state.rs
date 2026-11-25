@@ -1,7 +1,7 @@
 use std::{ffi::OsString, sync::Arc, time::Instant, mem, error, collections::HashMap};
 
 use smithay::{
-    desktop::{PopupManager, Space, Window, WindowSurfaceType}, input::{Seat, SeatState, pointer::PointerHandle}, 
+    desktop::{PopupManager, Window}, input::{Seat, SeatState, pointer::PointerHandle}, 
     output::Output,
     reexports::{
         calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, generic::Generic}, wayland_server::{
@@ -22,6 +22,7 @@ use tracing::{info, warn};
 
 use crate::render_helpers::Cursor;
 use crate::compositor_ipc::init_ipc_listener;
+use crate::window_store::WindowStore;
 use glam::Mat4;
 
 use xrcomp::ipc::get_first_free_default_socket_name;
@@ -45,7 +46,7 @@ pub struct State<BackendData: Backend + 'static> {
     pub loop_handle: LoopHandle<'static, State<BackendData>>,
     pub running: bool,
 
-    pub space: Space<Window>,
+    pub window_store: WindowStore,
     pub popups: PopupManager,
 
     // Smithay protocol state
@@ -102,7 +103,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         cursor.set_color_str(&config.cursor_color).expect("Failed to set cursor color from config");
         cursor.set_size(config.cursor_size);
 
-        let space = Space::default();
+        let window_store = WindowStore::new();
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
         let ipc_socket_name = match ipc_socket_name{
@@ -139,7 +140,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             loop_handle: event_loop.handle(),
             running: true,
 
-            space,
+            window_store,
             popups,
 
             compositor_state,
@@ -192,11 +193,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     }
 
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.space.element_under(pos).and_then(|(window, location)| {
-            window
-                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                .map(|(s, p)| (s, (p + location).to_f64()))
-        })
+        self.window_store.surface_under_2d(pos)
     }
 
     pub fn pointer(&self) -> PointerHandle<Self> {
@@ -204,12 +201,12 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     }
 
     /// Clamp a logical position so the pointer can never leave the bounding
-    /// box of the (single) output mapped into the space.
+    /// box of the (single) output.
     pub fn clamp_coords(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
-        let Some(output) = self.space.outputs().next() else {
+        let Some(output) = self.window_store.outputs().next() else {
             return pos;
         };
-        let geo = self.space.output_geometry(output).unwrap();
+        let geo = self.window_store.output_geometry(output).unwrap();
         let x = pos.x.clamp(geo.loc.x as f64, (geo.loc.x + geo.size.w) as f64);
         let y = pos.y.clamp(geo.loc.y as f64, (geo.loc.y + geo.size.h) as f64);
         (x, y).into()
@@ -252,17 +249,13 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
 
     pub fn get_focused_window(self: &mut Self) -> Option<Window> {
-        if let Some(focused) = self.seat.get_keyboard().unwrap().current_focus() {
-            if let Some(window) = self.space.elements().find(|w| w.toplevel().unwrap().wl_surface() == &focused) {
-                return Some(window.clone());
-            }
-        }
-        None
+        let focused = self.seat.get_keyboard().unwrap().current_focus()?;
+        self.window_store.find_toplevel(&focused).cloned()
     }
 
     pub fn get_focused_output(self: &mut Self) -> Option<Output> {
         let window = self.get_focused_window()?;
-        self.space.outputs_for_element(&window).into_iter().next()
+        self.window_store.outputs_for_window(&window).into_iter().next()
     }
 
 }

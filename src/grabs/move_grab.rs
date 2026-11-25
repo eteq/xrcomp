@@ -35,8 +35,11 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for MoveSur
 
         let delta = event.location - self.start_data.location;
         let new_location = self.initial_window_location.to_f64() + delta;
-        data.space
-            .map_element(self.window.clone(), new_location.to_i32_round(), true);
+        // Space::map_element(.., activate=true) used to do all three of these.
+        data.window_store
+            .set_plane_location(&self.window, new_location.to_i32_round());
+        data.window_store.raise(&self.window);
+        data.window_store.activate(Some(&self.window));
     }
 
     fn relative_motion(

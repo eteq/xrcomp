@@ -131,7 +131,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);
     let shm_formats = state.backend_data.backend.renderer().shm_formats();
     state.shm_state.update_formats(shm_formats);
-    state.space.map_output(&output, (0, 0));
+    state.window_store.add_output(&output, (0, 0));
 
     unsafe { std::env::set_var("WAYLAND_DISPLAY", &state.socket_name) };
 
@@ -164,7 +164,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
         if result.is_err() {
             state.running = false;
         } else {
-            state.space.refresh();
+            state.window_store.refresh();
             state.popups.cleanup();
             let _ = state.display_handle.flush_clients();
         }
@@ -198,7 +198,16 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
     };
 
     let cursor_element = state.cursor.build_render_element(cursor_pos, scale);
-    let scene_element = scene_renderer.prepare(backend.renderer(), &state.space, output, &mut state.outputs_camera_vp);
+    let scene_element = match state.window_store.output_geometry(output) {
+        Some(output_geo) => scene_renderer.prepare(
+            backend.renderer(),
+            state.window_store.placed_windows(),
+            output,
+            output_geo,
+            &mut state.outputs_camera_vp,
+        ),
+        None => None,
+    };
     let elements = collect_output_elements(cursor_element, scene_element);
 
     let render_res = {
@@ -225,7 +234,7 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
             };
 
             let now = state.start_time.elapsed();
-            state.space.elements().for_each(|window| {
+            state.window_store.windows().for_each(|window| {
                 window.send_frame(output, now, Some(Duration::ZERO), |_, _| Some(output.clone()));
             });
 

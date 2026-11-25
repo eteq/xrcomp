@@ -4,8 +4,9 @@
 //! enters a ResizeSurfaceGrab state.
 
 use crate::state::{Backend, State};
+use crate::window_store::WindowStore;
 use smithay::{
-    desktop::{Space, Window},
+    desktop::Window,
     input::pointer::{
         AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
         GesturePinchEndEvent, GesturePinchUpdateEvent, GestureSwipeBeginEvent, GestureSwipeEndEvent,
@@ -316,13 +317,10 @@ impl ResizeSurfaceState {
 }
 
 /// Should be called on `WlSurface::commit`
-pub fn handle_commit(space: &mut Space<Window>, surface: &WlSurface) -> Option<()> {
-    let window = space
-        .elements()
-        .find(|w| w.toplevel().unwrap().wl_surface() == surface)
-        .cloned()?;
+pub fn handle_commit(window_store: &mut WindowStore, surface: &WlSurface) -> Option<()> {
+    let window = window_store.find_toplevel(surface).cloned()?;
 
-    let mut window_loc = space.element_location(&window)?;
+    let mut window_loc = window_store.plane_location(&window)?;
     let geometry = window.geometry();
 
     let new_loc: Point<Option<i32>, Logical> = ResizeSurfaceState::with(surface, |state| {
@@ -352,7 +350,7 @@ pub fn handle_commit(space: &mut Space<Window>, surface: &WlSurface) -> Option<(
     }
 
     if new_loc.x.is_some() || new_loc.y.is_some() {
-        space.map_element(window, window_loc, false);
+        window_store.set_plane_location(&window, window_loc);
     }
 
     Some(())

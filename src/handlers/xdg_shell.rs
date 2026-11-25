@@ -1,5 +1,5 @@
 use smithay::{
-    desktop::{PopupKind, PopupManager, Space, Window, find_popup_root_surface, get_popup_toplevel_coords},
+    desktop::{PopupKind, PopupManager, Window, find_popup_root_surface, get_popup_toplevel_coords},
     input::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
@@ -24,6 +24,7 @@ use smithay::{
 use crate::{
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
     state::{Backend, State},
+    window_store::WindowStore,
 };
 
 impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
@@ -33,7 +34,15 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let window = Window::new_wayland_window(surface);
-        self.space.map_element(window, (0, 0), false);
+        self.window_store.map(window, (0, 0));
+    }
+
+    fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        // `WindowStore::refresh` would also drop the window once it is dead, but doing it
+        // here removes it right away instead of on the next refresh.
+        if let Some(window) = self.window_store.find_toplevel(surface.wl_surface()).cloned() {
+            self.window_store.unmap(&window);
+        }
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
@@ -58,13 +67,8 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
             let pointer = seat.get_pointer().unwrap();
 
-            let window = self
-                .space
-                .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == wl_surface)
-                .unwrap()
-                .clone();
-            let initial_window_location = self.space.element_location(&window).unwrap();
+            let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
+            let initial_window_location = self.window_store.plane_location(&window).unwrap();
 
             let grab = MoveSurfaceGrab {
                 start_data,
@@ -89,13 +93,8 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
             let pointer = seat.get_pointer().unwrap();
 
-            let window = self
-                .space
-                .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == wl_surface)
-                .unwrap()
-                .clone();
-            let initial_window_location = self.space.element_location(&window).unwrap();
+            let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
+            let initial_window_location = self.window_store.plane_location(&window).unwrap();
             let initial_window_size = window.geometry().size;
 
             surface.with_pending_state(|state| {
@@ -142,12 +141,8 @@ fn check_grab<BackendData: Backend + 'static>(
 }
 
 /// Should be called on `WlSurface::commit`
-pub fn handle_commit(popups: &mut PopupManager, space: &Space<Window>, surface: &WlSurface) {
-    if let Some(window) = space
-        .elements()
-        .find(|w| w.toplevel().unwrap().wl_surface() == surface)
-        .cloned()
-    {
+pub fn handle_commit(popups: &mut PopupManager, window_store: &WindowStore, surface: &WlSurface) {
+    if let Some(window) = window_store.find_toplevel(surface).cloned() {
         let initial_configure_sent = with_states(surface, |states| {
             states
                 .data_map
@@ -181,17 +176,13 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
             return;
         };
-        let Some(window) = self
-            .space
-            .elements()
-            .find(|w| w.toplevel().unwrap().wl_surface() == &root)
-        else {
+        let Some(window) = self.window_store.find_toplevel(&root) else {
             return;
         };
 
-        let output = self.space.outputs().next().unwrap();
-        let output_geo = self.space.output_geometry(output).unwrap();
-        let window_geo = self.space.element_geometry(window).unwrap();
+        let output = self.window_store.outputs().next().unwrap();
+        let output_geo = self.window_store.output_geometry(output).unwrap();
+        let window_geo = self.window_store.plane_geometry(window).unwrap();
 
         let mut target = output_geo;
         target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));

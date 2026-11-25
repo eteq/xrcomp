@@ -35,17 +35,13 @@ impl<BackendData: Backend + 'static> CompositorHandler for State<BackendData> {
             while let Some(parent) = get_parent(&root) {
                 root = parent;
             }
-            if let Some(window) = self
-                .space
-                .elements()
-                .find(|w| w.toplevel().unwrap().wl_surface() == &root)
-            {
+            if let Some(window) = self.window_store.find_toplevel(&root) {
                 window.on_commit();
             }
         };
 
-        xdg_shell::handle_commit(&mut self.popups, &self.space, surface);
-        resize_grab::handle_commit(&mut self.space, surface);
+        xdg_shell::handle_commit(&mut self.popups, &self.window_store, surface);
+        resize_grab::handle_commit(&mut self.window_store, surface);
     }
 }
 

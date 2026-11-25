@@ -196,7 +196,7 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
             Command::GetWindowsInfo => {
                 info!("IPC command: GetWindowsInfo");
                 let mut infostring = String::new();
-                for window in state.space.elements() {
+                for window in state.window_store.windows() {
                     
                     infostring.push_str(&format!("Window ID: {:?}\n", window.id()));
                     if let Some(toplevel) = window.toplevel() {

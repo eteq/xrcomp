@@ -92,9 +92,9 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                 pointer.frame(self);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let output = self.space.outputs().next().unwrap();
+                let output = self.window_store.outputs().next().unwrap();
 
-                let output_geo = self.space.output_geometry(output).unwrap();
+                let output_geo = self.window_store.output_geometry(output).unwrap();
 
                 let pos = event.position_transformed(output_geo.size) + output_geo.loc.to_f64();
 
@@ -126,23 +126,24 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                 let button_state = event.state();
 
                 if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
-                    if let Some((window, _loc)) = self
-                        .space
-                        .element_under(pointer.current_location())
-                        .map(|(w, l)| (w.clone(), l))
+                    if let Some(window) = self
+                        .window_store
+                        .window_under_2d(pointer.current_location())
+                        .map(|(w, _)| w.clone())
                     {
-                        self.space.raise_element(&window, true);
+                        self.window_store.raise(&window);
+                        self.window_store.activate(Some(&window));
                         keyboard.set_focus(
                             self,
                             Some(window.toplevel().unwrap().wl_surface().clone()),
                             serial,
                         );
-                        self.space.elements().for_each(|window| {
+                        self.window_store.windows().for_each(|window| {
                             window.toplevel().unwrap().send_pending_configure();
                         });
                     } else {
-                        self.space.elements().for_each(|window| {
-                            window.set_activated(false);
+                        self.window_store.activate(None);
+                        self.window_store.windows().for_each(|window| {
                             window.toplevel().unwrap().send_pending_configure();
                         });
                         keyboard.set_focus(self, Option::<WlSurface>::None, serial);
