@@ -15,6 +15,9 @@ pub struct XrcompConfig {
     pub pan_step_deg: f32,
     pub cursor_size: u32,
     pub cursor_color: String,
+    pub convergence_plane_to_pixel_ratio: f32,
+    pub far_to_convergence_plane_ratio: f32,
+    pub near_to_convergence_plane_ratio: f32,
 }
 
 impl Default for XrcompConfig {
@@ -32,6 +35,9 @@ impl Default for XrcompConfig {
             quit_compositor_key_timeout_ms: 1000,
             cursor_size: 10,
             cursor_color: String::from("#E64C1AFF"),
+            convergence_plane_to_pixel_ratio: 1.0,
+            far_to_convergence_plane_ratio: 10.0,
+            near_to_convergence_plane_ratio: 0.5,
         }
     }
 }

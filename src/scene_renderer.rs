@@ -9,9 +9,10 @@
 //!    view/projection matrices. Drawing a window from several perspectives just means
 //!    sampling its texture several times.
 //!
-//! The camera is set up so that a quad at z = 0 lands on exactly the same pixels the window
-//! would occupy in plain 2D. As long as windows stay on that plane, the 2D `Space` layout
-//! used for input (`surface_under` etc.) still lines up with what is drawn.
+//! The coordinate convention is that world units are logical pixels. The convergence plane
+//! for a given output is set by that output's physical size scaled by the configuration item
+//! for the `convergence_plane_to_pixel_ratio`.  Windows appear at the convergence plane for
+//! the output they start on, but can be moved in 3D space thereafter. (TODO: actually make this true)
 //!
 //! This module only holds the renderer-side half of the scene: GPU resources that are tied
 //! to one renderer and are pure caches. Where windows are placed in 3D is compositor
@@ -526,6 +527,10 @@ enum ShapeType {
 }
 
 impl ShapeType {
+    /// Returns the vertices for the given shape type. 
+    /// The convention is that the shape be centered at the origin.
+    /// x/y should be of size 1, and will be scaled by the window size.
+    /// z might or might not be size 1 depending on the shape details.
     fn get_vertices(&self) -> Vec<SceneVertex> {
         match self {
             // Window textures have the window's top row at t = 0, so the top (+y) vertices
