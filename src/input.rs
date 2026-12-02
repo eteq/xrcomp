@@ -257,8 +257,7 @@ pub enum PanDirection {
 
 fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, degs: f32) -> Result<(), ()> {
     if let Some(output) = state.get_focused_output() {
-        let key = OutputKey::from(&output);
-        if let Some(camera) = state.outputs_camera_vp.remove(&key) {
+        if let Some(camera) = state.output_cameras.get_mut(&OutputKey::from(&output)) {
             let rads = degs.to_radians();
             let panmat = match direction {
                 PanDirection::Left => { Mat4::from_rotation_y(rads) },
@@ -266,8 +265,7 @@ fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, degs
                 PanDirection::Up => { Mat4::from_rotation_x(rads) },
                 PanDirection::Down => { Mat4::from_rotation_x(-rads) },
             };
-            let (v, p) = camera;
-            state.outputs_camera_vp.insert(key, (panmat * v, p));
+            camera.view = panmat * camera.view;
             return Ok(());
         }
     }

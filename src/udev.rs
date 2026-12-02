@@ -394,7 +394,7 @@ impl State<UdevData> {
                 self.window_store.placed_windows(),
                 &output,
                 output_geo,
-                &mut self.outputs_camera_vp,
+                &mut self.output_cameras,
             ),
             None => None,
         };

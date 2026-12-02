@@ -66,12 +66,42 @@ void main() {
 }
 "#;
 
-/// Vertical field of view of the scene camera.
+/// Initial vertical field of view of a new output camera (see `Camera::new_for_output`).
 const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
 
 /// Moves the centered unit quad so its top-left corner is at the origin, i.e. it spans
 /// [0, 1] in x and [-1, 0] for y. Model matrices then place a window by its top-left corner.
 const QUAD_ANCHOR: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Y, Vec4::Z, Vec4::new(0.5, -0.5, 0.0, 1.0));
+
+/// A perspective camera to view the scene: its pose (as a view matrix) plus a fixed 
+/// "focal length".  In this context "focal length" means the distance at which one 
+/// world unit maps to one logical pixel on the output.
+#[derive(Debug, Clone, Copy)]
+pub struct Camera {
+    pub view: Mat4,
+    /// Focal length in logical pixels: at distance `focal_length` along the view axis, one world
+    /// unit maps to one logical pixel.
+    pub focal_length: f32,
+}
+
+impl Camera {
+    /// Looks at the world origin from the distance at which an output of `size` is exactly
+    /// filled by an output-sized rectangle at z = 0 (i.e. 1 world unit = 1 logical pixel).
+    // TODO: per-output camera placement once outputs have real 3D poses.
+    pub fn new_for_output(size: Size<i32, Logical>) -> Self {
+        let focal_length = (size.h as f32 / 2.0) / (FOV_Y / 2.0).tan();
+        // The viewer is on the +z side of the screen, looking toward -z.
+        let view = look_at_mat4(Vec3::new(0.0, 0.0, focal_length), Vec3::ZERO, Vec3::Y);
+        Self { view, focal_length }
+    }
+
+    /// The projection for an output of the given logical size.
+    pub fn projection(&self, size: Size<i32, Logical>) -> Mat4 {
+        let (w, h) = (size.w as f32, size.h as f32);
+        let fov_y = 2.0 * (h / (2.0 * self.focal_length)).atan();
+        perspective(fov_y, w / h, self.focal_length / 100.0, self.focal_length * 100.0)
+    }
+}
 
 /// GPU cache for drawing the scene: per-window textures and the GL objects for the quad
 /// pass. Everything in here belongs to one renderer, so it lives next to that renderer in
@@ -116,7 +146,7 @@ impl SceneRenderer {
         windows: impl IntoIterator<Item = (&'a Window, Point<i32, Logical>)>,
         output: &Output,
         output_geo: Rectangle<i32, Logical>,
-        outputs_camera_vp: &mut HashMap<OutputKey, (Mat4, Mat4)>,
+        output_cameras: &mut HashMap<OutputKey, Camera>,
     ) -> Option<SceneElement> {
         if self.scenegl.is_none() {
             match renderer.with_context(|gl| unsafe { SceneGl::new(gl) }) {
@@ -183,14 +213,10 @@ impl SceneRenderer {
             }).ok()?;
         }
 
-        let (view, proj) = match outputs_camera_vp.get(&OutputKey::from(output)) {
-            Some(vp) => { *vp }
-            None => {
-                let vp = SceneRenderer::init_view_proj(output_geo);
-                outputs_camera_vp.insert(OutputKey::from(output), vp);
-                vp
-            }
-        };
+        let camera = output_cameras
+            .entry(OutputKey::from(output))
+            .or_insert_with(|| Camera::new_for_output(output_geo.size));
+        let view_proj = camera.projection(output_geo.size) * camera.view;
 
         self.commit.increment();
         Some(SceneElement {
@@ -198,24 +224,9 @@ impl SceneRenderer {
             commit: self.commit,
             size: output_geo.size.to_physical_precise_round(scale),
             scenegl: Rc::clone(scenegl),
-            view_proj: proj * view,
+            view_proj,
             windowmodels,
         })
-    }
-
-    fn init_view_proj(output_geo: Rectangle<i32, Logical>) -> (Mat4, Mat4) {
-        // A perspective camera looking straight at the output's rectangle on the z = 0 plane,
-        // from the distance at which that rectangle exactly fills the view.
-        let w: f32 = output_geo.size.w as f32;
-        let h = output_geo.size.h as f32;
-        // The output's 2D plane rectangle, converted to world (y-up) coordinates.
-        let center = Vec3::new(output_geo.loc.x as f32 + w / 2.0, -(output_geo.loc.y as f32 + h / 2.0), 0.0);
-        let distance = (h / 2.0) / (FOV_Y / 2.0).tan();
-
-        // The viewer is on the +z side of the screen, looking toward -z.
-        let view = look_at_mat4(center + Vec3::new(0.0, 0.0, distance), center, Vec3::Y);
-        let proj = perspective(FOV_Y, w / h, distance / 100.0, distance * 100.0);
-        (view, proj)
     }
 
     fn render_window_texture(

@@ -179,7 +179,12 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
 
                 result = Some(format!("Failed to get camera information"));
                 if let Some(fop) = state.get_focused_output() {
-                    if let Some((v, p)) = state.outputs_camera_vp.get(&OutputKey::from(&fop)) {
+                    if let (Some(camera), Some(output_geo)) = (
+                        state.output_cameras.get(&OutputKey::from(&fop)),
+                        state.window_store.output_geometry(&fop),
+                    ) {
+                        let v = &camera.view;
+                        let p = &camera.projection(output_geo.size);
                         fn mat_info(mat: Mat4) -> String {
                             let (s, r, t) = mat.to_scale_rotation_translation();
                             let aa = r.to_axis_angle();
@@ -188,8 +193,9 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
                         success = true;
                         let vinfo = format!("Focused output view info: {}", mat_info(*v));
                         let pinfo = format!("Focused output proj info: {}", mat_info(*p));
-                        let vpinfo = format!("Focused output vp info: {}", mat_info(p * v));
-                        result = Some(format!("{}\n{}\n{}", vinfo, pinfo, vpinfo));
+                        let vpinfo = format!("Focused output vp info: {}", mat_info(*p * *v));
+                        let finfo = format!("Focused output camera focal length: {} logical px", camera.focal_length);
+                        result = Some(format!("{}\n{}\n{}\n{}", vinfo, pinfo, vpinfo, finfo));
                     }
                 }
             }

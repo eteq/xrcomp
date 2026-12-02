@@ -23,7 +23,7 @@ use tracing::{info, warn};
 use crate::render_helpers::Cursor;
 use crate::compositor_ipc::init_ipc_listener;
 use crate::window_store::WindowStore;
-use glam::Mat4;
+use crate::scene_renderer::Camera;
 
 use xrcomp::ipc::get_first_free_default_socket_name;
 use xrcomp::conf;
@@ -64,7 +64,7 @@ pub struct State<BackendData: Backend + 'static> {
 
     pub cursor: Cursor,
 
-    pub outputs_camera_vp: HashMap<OutputKey, (Mat4, Mat4)>,
+    pub output_cameras: HashMap<OutputKey, Camera>,
 
     #[allow(dead_code)]
     pub ipc_socket_name: String,
@@ -154,7 +154,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
             cursor,
 
-            outputs_camera_vp: HashMap::new(),
+            output_cameras: HashMap::new(),
 
             ipc_socket_name,
             config,

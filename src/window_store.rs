@@ -77,38 +77,79 @@ impl WindowStore {
     }
 
     // --- Temporary 2D-plane shim (to be replaced by 3D placement / ray casting) ---
+    // For now every window is treated as a flat quad of its geometry size (in logical pixels),
+    // centered on the 2D plane at the x/y translation of its pose (so an identity pose means
+    // centered on (0,0)). The plane is y-down while the world is y-up, so a world center
+    // (x, y, _) is the plane point (x, -y). Rotation, scale and z of the pose are ignored.
+    //
+    // The plane is *not* pointer space: plane (0,0) is where the camera looks, i.e. the
+    // center of the output, while pointer space has the output's top-left at (0,0).
+    // `window_under_2d`/`surface_under_2d` take and return pointer-space coordinates.
+
+    /// Offset such that `plane = pointer - offset`: the center of the output in pointer space.
+    // TODO: per-output once outputs have their own locations/cameras; for now the first output.
+    pub fn pointer_to_plane_offset(&self) -> Point<i32, Logical> {
+        self.outputs()
+            .next()
+            .and_then(|o| self.output_geometry(o))
+            .map(|g| g.loc + Point::from((g.size.w / 2, g.size.h / 2)))
+            .unwrap_or_default()
+    }
+
+    fn entry(&self, window: &Window) -> Option<&WindowEntry> {
+        self.window_vec.iter().find(|e| &e.window == window)
+    }
+
+    /// The plane location of the entry's geometry origin (see [`Self::plane_location`]).
+    fn entry_plane_location(entry: &WindowEntry) -> Point<i32, Logical> {
+        let t = entry.pose.w_axis;
+        let size = entry.window.geometry().size;
+        Point::from((
+            t.x.round() as i32 - size.w / 2,
+            (-t.y).round() as i32 - size.h / 2,
+        ))
+    }
 
     /// Location of the window's geometry origin (i.e. excluding client-side decorations
     /// like shadows) on the 2D plane.
     pub fn plane_location(&self, window: &Window) -> Option<Point<i32, Logical>> {
-        self.space.element_location(window)
+        self.entry(window).map(Self::entry_plane_location)
     }
 
     /// The window's geometry, positioned on the 2D plane.
     pub fn plane_geometry(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
-        self.space.element_geometry(window)
+        self.entry(window)
+            .map(|e| Rectangle::new(Self::entry_plane_location(e), e.window.geometry().size))
     }
 
     /// Moves a window on the 2D plane. Does not change stacking or activation.
-    pub fn set_plane_location(&mut self, window: &Window, location: impl Into<Point<i32, Logical>>) {
-        self.space.relocate_element(window, location);
-    }
+    ///
+    /// Currently a no-op: windows stay where their pose puts them.
+    // TODO: move windows in 3D instead.
+    pub fn set_plane_location(&mut self, _window: &Window, _location: impl Into<Point<i32, Logical>>) {}
 
     /// All windows in stacking order (back to front) together with their 2D plane location.
     pub fn placed_windows(&self) -> impl Iterator<Item = (&Window, Point<i32, Logical>)> {
-        // O(n^2) because of the lookup, which is fine as a temporary measure.
-        self.space
-            .elements()
-            .filter_map(|w| self.space.element_location(w).map(|loc| (w, loc)))
+        self.window_vec
+            .iter()
+            .map(|e| (&e.window, Self::entry_plane_location(e)))
     }
 
-    /// The topmost window whose input region contains `pos`, together with the location of
-    /// the window's surface origin (not its geometry origin) on the 2D plane.
+    /// The topmost window whose input region contains the pointer-space point `pos`, together
+    /// with the pointer-space location of the window's surface origin (not its geometry origin).
     pub fn window_under_2d(&self, pos: Point<f64, Logical>) -> Option<(&Window, Point<i32, Logical>)> {
-        self.space.element_under(pos)
+        let offset = self.pointer_to_plane_offset();
+        let plane_pos = pos - offset.to_f64();
+        self.window_vec.iter().rev().find_map(|e| {
+            let surface_origin = Self::entry_plane_location(e) - e.window.geometry().loc;
+            e.window
+                .surface_under(plane_pos - surface_origin.to_f64(), WindowSurfaceType::ALL)
+                .map(|_| (&e.window, surface_origin + offset))
+        })
     }
 
-    /// The surface under `pos`, together with that surface's origin on the 2D plane.
+    /// The surface under the pointer-space point `pos`, together with that surface's origin
+    /// in pointer space.
     pub fn surface_under_2d(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         self.window_under_2d(pos).and_then(|(window, location)| {
             window
@@ -124,7 +165,7 @@ impl WindowStore {
     // than having any connection to where the windows are.
 
     /// Adds an output at the given location on the 2D pointer-space plane, or update the location if it already exists.
-    pub fn add_output_at(&mut self, output: &Output, location: impl Into<Point<i32, Logical>>) {
+    pub fn add_output_at(&mut self, output: &Output, _location: impl Into<Point<i32, Logical>>) {
 
         self.output_vec.push(output.clone());
         // TODO: store the location as well - for now we implicitly assume they're all at (0,0)
@@ -161,7 +202,7 @@ impl WindowStore {
     }
 
     /// The outputs a window is currently shown on (as of the last [`Self::refresh`]).
-    pub fn outputs_for_window(&self, window: &Window) -> Vec<Output> {
+    pub fn outputs_for_window(&self, _window: &Window) -> Vec<Output> {
         // TODO: make this smarter and not just assume every window is in every output
         self.output_vec.clone()
     }

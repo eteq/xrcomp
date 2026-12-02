@@ -181,7 +181,9 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         };
 
         let output = self.window_store.outputs().next().unwrap();
-        let output_geo = self.window_store.output_geometry(output).unwrap();
+        // The output's rectangle on the plane (output_geometry is in pointer space).
+        let mut output_geo = self.window_store.output_geometry(output).unwrap();
+        output_geo.loc -= self.window_store.pointer_to_plane_offset();
         let window_geo = self.window_store.plane_geometry(window).unwrap();
 
         let mut target = output_geo;

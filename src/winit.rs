@@ -204,7 +204,7 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
             state.window_store.placed_windows(),
             output,
             output_geo,
-            &mut state.outputs_camera_vp,
+            &mut state.output_cameras,
         ),
         None => None,
     };
