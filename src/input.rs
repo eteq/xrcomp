@@ -131,7 +131,6 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                         .window_under_2d(pointer.current_location())
                         .map(|(w, _)| w.clone())
                     {
-                        self.window_store.raise(&window);
                         self.window_store.activate(Some(&window));
                         keyboard.set_focus(
                             self,

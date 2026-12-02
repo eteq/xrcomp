@@ -326,7 +326,7 @@ impl State<UdevData> {
         let global = output.create_global::<State<UdevData>>(&self.display_handle);
         output.set_preferred(wl_mode);
         output.change_current_state(Some(wl_mode), None, None, Some((0, 0).into()));
-        self.window_store.add_output(&output, (0, 0));
+        self.window_store.add_output_at(&output, (0, 0));
 
         let backend = &mut self.backend_data;
         let drm_output = match backend.drm_output_manager.lock().initialize_output::<_, OutputElement>(

@@ -34,14 +34,14 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let window = Window::new_wayland_window(surface);
-        self.window_store.map(window, (0, 0));
+        self.window_store.add_window(window, None);
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
         // `WindowStore::refresh` would also drop the window once it is dead, but doing it
         // here removes it right away instead of on the next refresh.
         if let Some(window) = self.window_store.find_toplevel(surface.wl_surface()).cloned() {
-            self.window_store.unmap(&window);
+            self.window_store.remove_window(&window);
         }
     }
 

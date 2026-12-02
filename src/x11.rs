@@ -135,7 +135,7 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
     state
         .shm_state
         .update_formats(state.backend_data.renderer.shm_formats());
-    state.window_store.add_output(&output, (0, 0));
+    state.window_store.add_output_at(&output, (0, 0));
 
     unsafe { std::env::set_var("WAYLAND_DISPLAY", &state.socket_name) };
 

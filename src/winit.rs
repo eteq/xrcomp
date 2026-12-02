@@ -131,7 +131,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);
     let shm_formats = state.backend_data.backend.renderer().shm_formats();
     state.shm_state.update_formats(shm_formats);
-    state.window_store.add_output(&output, (0, 0));
+    state.window_store.add_output_at(&output, (0, 0));
 
     unsafe { std::env::set_var("WAYLAND_DISPLAY", &state.socket_name) };
 

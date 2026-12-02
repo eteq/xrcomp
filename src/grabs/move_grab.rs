@@ -38,7 +38,7 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for MoveSur
         // Space::map_element(.., activate=true) used to do all three of these.
         data.window_store
             .set_plane_location(&self.window, new_location.to_i32_round());
-        data.window_store.raise(&self.window);
+        //data.window_store.raise(&self.window); // TODO: determine if there's any useful meaning to raising in the 3D context
         data.window_store.activate(Some(&self.window));
     }
 
