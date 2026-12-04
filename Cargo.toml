@@ -23,6 +23,8 @@ thiserror = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 #strum = { version = "0.26", features = ["derive"] }
+smithay-client-toolkit  = "0.21.1"
+wayland-client = "0.31.15"
 
 [dependencies.smithay]
 git = "https://github.com/Smithay/smithay.git"
