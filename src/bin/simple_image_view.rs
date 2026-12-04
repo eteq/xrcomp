@@ -20,11 +20,12 @@ use smithay_client_toolkit::{
         slot::{Buffer, SlotPool},
         Shm, ShmHandler,
     },
-    seat::pointer::{PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT},
+    seat::{SeatState, SeatHandler, Capability,
+        pointer::{PointerEvent, PointerEventKind, PointerHandler, BTN_LEFT}},
 };
 use wayland_client::{
     globals::registry_queue_init,
-    protocol::{wl_output, wl_shm, wl_surface, wl_pointer},
+    protocol::{wl_output, wl_shm, wl_surface, wl_pointer, wl_seat},
     Connection, QueueHandle,
 };
 
@@ -33,12 +34,14 @@ use wayland_client::{
 struct Cli {
     xwindow: usize,
     ywindow: usize,
+    #[arg(long, num_args = 4, value_names = ["r", "g", "b", "a"])]
+    click_color: Option<Vec<u8>>,
 
     /// A byte stream of the repeating pattern (r,g,b,a,term) where "term" is 0 if the row is continuing and 1 if it is the last pixel of the row
     input: Option<PathBuf>
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct Pixel {
     r: u8,
     g: u8,
@@ -87,9 +90,11 @@ fn main()  -> Result<(), Box<dyn std::error::Error>> {
             .expect("wl_compositor not available"),
         shm_state: Shm::bind(&globals, &qh).expect("wl_shm not available"),
         xdg_shell_state: XdgShell::bind(&globals, &qh).expect("xdg shell not available"),
+        seat_state: SeatState::new(&globals, &qh),
 
         pool: None,
         windows: Vec::new(),
+        pointer: None,
     };
 
     let mut pool_size = 0;
@@ -111,6 +116,13 @@ fn main()  -> Result<(), Box<dyn std::error::Error>> {
     // the correct options.
     window.commit();
 
+    let click_color = match cli.click_color {
+        Some(color) => {
+            Pixel{ r: color[0], g: color[1], b: color[2], a: color[3] }
+        }
+        None => { Pixel{ r: 255, g: 0, b: 0, a: 255 } }
+    };
+
     state.windows.push(ImageViewer {
         width: cli.xwindow as u32,
         height: cli.ywindow as u32,
@@ -121,6 +133,7 @@ fn main()  -> Result<(), Box<dyn std::error::Error>> {
         first_configure: true,
         damaged: true,
         buffer: None,
+        click_color,
     });
 
     println!("Image size: {}x{}", imwidth, imheight);
@@ -187,9 +200,11 @@ struct State {
     compositor_state: CompositorState,
     shm_state: Shm,
     xdg_shell_state: XdgShell,
+    seat_state: SeatState,
 
     pool: Option<SlotPool>,
     windows: Vec<ImageViewer>,
+    pointer: Option<wl_pointer::WlPointer>,
 }
 
 struct ImageViewer {
@@ -202,6 +217,7 @@ struct ImageViewer {
     buffer: Option<Buffer>,
     first_configure: bool,
     damaged: bool,
+    click_color: Pixel,
 }
 
 impl CompositorHandler for State {
@@ -322,30 +338,78 @@ impl ShmHandler for State {
     }
 }
 
-impl PointerHandler for State {
-    fn pointer_frame(
+impl SeatHandler for State {
+    fn seat_state(&mut self) -> &mut SeatState {
+        &mut self.seat_state
+    }
+
+    fn new_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+
+    fn new_capability(
+        &mut self,
+        _conn: &Connection,
+        qh: &QueueHandle<Self>,
+        seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer && self.pointer.is_none() {
+            let pointer = self
+                .seat_state
+                .get_pointer(qh, &seat)
+                .expect("Failed to create pointer");
+            self.pointer = Some(pointer);
+        }
+    }
+
+    fn remove_capability(
         &mut self,
         _conn: &Connection,
         _qh: &QueueHandle<Self>,
+        _seat: wl_seat::WlSeat,
+        capability: Capability,
+    ) {
+        if capability == Capability::Pointer {
+            if let Some(pointer) = self.pointer.take() {
+                pointer.release();
+            }
+        }
+    }
+
+    fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
+}
+
+impl PointerHandler for State {
+    fn pointer_frame(
+        &mut self,
+        conn: &Connection,
+        qh: &QueueHandle<Self>,
         _pointer: &wl_pointer::WlPointer,
         events: &[PointerEvent],
     ) {
+        let mut needs_redraw = false;
         for event in events {
-            let windowop = self.windows.iter().find(|v| v.window.wl_surface() == &event.surface);
+            let windowop = self.windows.iter_mut().find(|v| v.window.wl_surface() == &event.surface);
             let viewer = if windowop.is_none() {
                 continue;
             } else {
                 windowop.unwrap()
             };
-
             match event.kind {
-                PointerEventKind::Press { time: _, button, serial: _ } if button == BTN_LEFT => {
+                PointerEventKind::Release { time: _, button, serial: _ } if button == BTN_LEFT => {
                     let (x,y) = event.position;
-                    
 
+                    let (i_image_x, i_image_y) = get_image_coords(x, y, 
+                        viewer.imwidth, viewer.imheight, viewer.width, viewer.height);
+
+                    viewer.pixels[i_image_y][i_image_x] = viewer.click_color;
+                    viewer.damaged = true;
+                    needs_redraw = true;
                 }
                 _ => {}
             }
+        }
+        if needs_redraw {
+            self.draw(conn, qh);
         }
     }
 }
@@ -394,10 +458,13 @@ impl State {
                 for (i, argb) in canvas.chunks_exact_mut(4).enumerate() {
                     let i_x = i % width as usize;
                     let i_y = i / width as usize;
-                    let frac_i_image_x = (i_x as f32 - 0.5) * imwidth as f32 / width as f32 - 0.5;
-                    let frac_i_image_y = (i_y as f32 - 0.5) * imheight as f32 / height as f32 - 0.5;
-                    let i_image_x = (frac_i_image_x.round() as usize).clamp(0, imwidth - 1);
-                    let i_image_y = (frac_i_image_y.round() as usize).clamp(0, imheight - 1);
+                    let (i_image_x, i_image_y) = get_image_coords(i_x as f64, i_y as f64, imwidth, imheight, width, height);
+                    // let i_x = i % width as usize;
+                    // let i_y = i / width as usize;
+                    // let frac_i_image_x = (i_x as f32 - 0.5) * imwidth as f32 / width as f32 - 0.5;
+                    // let frac_i_image_y = (i_y as f32 - 0.5) * imheight as f32 / height as f32 - 0.5;
+                    // let i_image_x = (frac_i_image_x.round() as usize).clamp(0, imwidth - 1);
+                    // let i_image_y = (frac_i_image_y.round() as usize).clamp(0, imheight - 1);
 
                     let pixel = &viewer.pixels[i_image_y][i_image_x];
                     argb[3] = pixel.a;
@@ -430,5 +497,17 @@ impl ProvidesRegistryState for State {
 
     registry_handlers!(OutputState);
 }
+
+fn get_image_coords(i_x: f64, i_y:f64 , 
+                    imwidth: usize, imheight: usize, 
+                    width: u32, height: u32) -> (usize, usize) {
+                    let frac_i_image_x = (i_x - 0.5) * imwidth as f64 / width as f64 - 0.5;
+                    let frac_i_image_y = (i_y - 0.5) * imheight as f64 / height as f64 - 0.5;
+                    let i_image_x = (frac_i_image_x.round() as usize).clamp(0, imwidth - 1);
+                    let i_image_y = (frac_i_image_y.round() as usize).clamp(0, imheight - 1);
+
+                    return (i_image_x, i_image_y);
+}
+
 
 smithay_client_toolkit::delegate_dispatch2!(State);
