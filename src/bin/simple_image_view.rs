@@ -63,6 +63,7 @@ fn main()  -> Result<(), Box<dyn std::error::Error>> {
             }
             println!("Read from stdin");
             io::stdin().read_to_end(&mut buffer)?;
+            println!("Read {} bytes from stdin", buffer.len());
         }
     }
 
@@ -398,7 +399,7 @@ impl State {
                     let i_image_x = (frac_i_image_x.round() as usize).clamp(0, imwidth - 1);
                     let i_image_y = (frac_i_image_y.round() as usize).clamp(0, imheight - 1);
 
-                    let pixel = &viewer.pixels[i_image_x][i_image_y];
+                    let pixel = &viewer.pixels[i_image_y][i_image_x];
                     argb[3] = pixel.a;
                     argb[2] = pixel.r;
                     argb[1] = pixel.g;
