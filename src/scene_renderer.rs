@@ -42,7 +42,7 @@ use smithay::{
 use bytemuck;
 use tracing::warn;
 
-use crate::state::OutputKey;
+use crate::{state::OutputKey, window_store::{WindowModel, ShapeType}};
 
 const VERTEX_SHADER: &str = r#"#version 100
 attribute vec3 a_pos;
@@ -455,12 +455,15 @@ impl RenderElement<GlowRenderer> for SceneElement {
 /// A vertex in the scene, consisting of a position and texture coordinates.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct SceneVertex {
+pub struct SceneVertex {
     pos: Vec3,
     st: Vec2,
 }
 
 impl SceneVertex {
+    pub fn new(pos: Vec3, st: Vec2) -> Self {
+        Self { pos, st }
+    }
     fn setup_attribs(gl: &glow::Context, pos: u32, tex: u32, reset_divisor: bool) {
         let stride = size_of::<SceneVertex>() as i32;
         let offset_pos = offset_of!(SceneVertex, pos) as i32;
@@ -491,61 +494,12 @@ impl SceneVertex {
 
 
 
-/// Where a window is in the world and what shape it is drawn as: pure scene geometry, with
-/// no GPU resources, so it can be shared with hit testing (see `WindowStore`).
-#[derive(Debug, Clone, Copy)]
-pub struct WindowModel {
-    /// Places the unit shape (anchored by `QUAD_ANCHOR`) in world space.
-    pub(crate) model_matrix: Mat4,
-    pub(crate) shape: ShapeType,
-}
-
 /// One window to draw this frame: a snapshot of its geometry paired with the texture
 /// rendered for it in stage 1. Only lives inside a [`SceneElement`].
 #[derive(Debug, Clone)]
 struct DrawWindow {
     texture: GlesTexture,
     model: WindowModel,
-}
-
-#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-pub(crate) enum ShapeType {
-    Quad,
-}
-
-impl ShapeType {
-    /// Every shape type. Keep in sync with the enum: `SceneGl::new` makes a VBO for each.
-    const ALL: &'static [ShapeType] = &[ShapeType::Quad];
-
-    /// Returns the vertices for the given shape type. 
-    /// The convention is that the shape be centered at the origin.
-    /// x/y should be of size 1, and will be scaled by the window size.
-    /// z might or might not be size 1 depending on the shape details.
-    fn get_vertices(&self) -> Vec<SceneVertex> {
-        match self {
-            // Window textures have the window's top row at t = 0, so the top (+y) vertices
-            // get t = 0. Order is top-left, top-right, bottom-left, bottom-right.
-            ShapeType::Quad => vec![
-                SceneVertex { pos: Vec3::new(-0.5,  0.5, 0.0), st: Vec2::new(0.0, 0.0) },
-                SceneVertex { pos: Vec3::new( 0.5,  0.5, 0.0), st: Vec2::new(1.0, 0.0) },
-                SceneVertex { pos: Vec3::new(-0.5, -0.5, 0.0), st: Vec2::new(0.0, 1.0) },
-                SceneVertex { pos: Vec3::new( 0.5, -0.5, 0.0), st: Vec2::new(1.0, 1.0) },
-            ],
-        }
-    }
-
-    fn make_vbo(&self, gl: &glow::Context) -> Result<(NativeBuffer, i32), String> {
-        let vertices = self.get_vertices();
-        let vbo = unsafe {
-            let vbo = gl.create_buffer()?;
-            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
-            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices), glow::STATIC_DRAW);
-            gl.bind_buffer(glow::ARRAY_BUFFER, None);
-            vbo
-        };
-
-        Ok((vbo, vertices.len() as i32))
-    }
 }
 
 // These helpers serve two purposes: 1) defaulting to opengl conventions, 2) interface these functions that are new in glam 0.34 to smithay's required glam
@@ -569,4 +523,20 @@ fn look_to_model(position: Vec3, dir: Vec3, up: Vec3) -> Mat4 {
         glam_newer::Vec3::NEG_Z, glam_newer::Vec3::Y);
 
     Mat4::from_cols_array(&newmat4.to_cols_array())
+}
+
+
+impl ShapeType {
+    fn make_vbo(&self, gl: &glow::Context) -> Result<(NativeBuffer, i32), String> {
+        let vertices = self.get_vertices();
+        let vbo = unsafe {
+            let vbo = gl.create_buffer()?;
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
+            gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices), glow::STATIC_DRAW);
+            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+            vbo
+        };
+
+        Ok((vbo, vertices.len() as i32))
+    }
 }

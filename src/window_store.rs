@@ -12,9 +12,9 @@ use smithay::{
     utils::{IsAlive, Logical, Point, Rectangle},
 };
 use std::collections::HashMap;
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2,Vec3};
 
-use crate::{state::OutputKey, scene_renderer::{WindowModel, Camera}};
+use crate::{state::OutputKey, scene_renderer::{SceneVertex, Camera}};
 
 #[derive(Clone, Debug)]
 struct WindowEntry {
@@ -275,4 +275,42 @@ impl WindowStore {
         None
     }
 
+}
+
+/// Where a window is in the world and what shape it is drawn as: pure scene geometry, with
+/// no GPU resources, so it can be shared with hit testing (see `WindowStore`).
+#[derive(Debug, Clone, Copy)]
+pub struct WindowModel {
+    /// Places the unit shape (anchored by `QUAD_ANCHOR`) in world space.
+    pub(crate) model_matrix: Mat4,
+    pub(crate) shape: ShapeType,
+}
+
+
+#[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
+pub(crate) enum ShapeType {
+    Quad,
+}
+
+impl ShapeType {
+    /// Every shape type. Keep in sync with the enum: `SceneGl::new` makes a VBO for each.
+    pub const ALL: &'static [ShapeType] = &[ShapeType::Quad];
+
+    /// Returns the vertices for the given shape type. 
+    /// The convention is that the shape be centered at the origin.
+    /// x/y should be of size 1, and will be scaled by the window size.
+    /// z might or might not be size 1 depending on the shape details.
+    pub fn get_vertices(&self) -> Vec<SceneVertex> {
+        match self {
+            // Window textures have the window's top row at t = 0, so the top (+y) vertices
+            // get t = 0. Order is top-left, top-right, bottom-left, bottom-right.
+            ShapeType::Quad => vec![
+                SceneVertex::new(Vec3::new(-0.5,  0.5, 0.0), Vec2::new(0.0, 0.0)),
+                SceneVertex::new(Vec3::new( 0.5,  0.5, 0.0), Vec2::new(1.0, 0.0)),
+                SceneVertex::new(Vec3::new(-0.5, -0.5, 0.0), Vec2::new(0.0, 1.0)),
+                SceneVertex::new(Vec3::new( 0.5, -0.5, 0.0), Vec2::new(1.0, 1.0)),
+            ],
+        }
+    }
+    // GL-specific helpers are in scene_renderer.rs
 }
