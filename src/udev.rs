@@ -157,6 +157,8 @@ pub fn run_udev(ipc_socket_name: Option<String>) {
     let dmabuf_global = dmabuf_state
         .create_global_with_default_feedback::<State<UdevData>>(&display_handle, &dmabuf_default_feedback);
 
+    let scene_renderer = SceneRenderer::new(&mut renderer).expect("Failed to set up scene renderer");
+
     let data = UdevData {
         session,
         renderer,
@@ -165,7 +167,7 @@ pub fn run_udev(ipc_socket_name: Option<String>) {
         surfaces: HashMap::new(),
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
-        scene_renderer: SceneRenderer::new(),
+        scene_renderer,
     };
 
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);

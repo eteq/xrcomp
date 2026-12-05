@@ -59,7 +59,7 @@ void main() {
 // at the start of every frame (`ONE, ONE_MINUS_SRC_ALPHA`).
 const FRAGMENT_SHADER: &str = r#"#version 100
 precision highp float;
-uniform sampler2D u_tex;
+uniform sampler2D u_tex; 
 varying vec2 v_st;
 void main() {
     gl_FragColor = texture2D(u_tex, v_st);
@@ -108,7 +108,7 @@ impl Camera {
 /// each backend's data and can be dropped and rebuilt along with it.
 #[derive(Debug)]
 pub struct SceneRenderer {
-    scenegl: Option<Rc<SceneGl>>,
+    scenegl: Rc<SceneGl>,
     windows: HashMap<Window, WindowTexture>,
     id: Id,
     commit: CommitCounter,
@@ -124,13 +124,18 @@ struct WindowTexture {
 }
 
 impl SceneRenderer {
-    pub fn new() -> Self {
-        Self {
-            scenegl: None,
+    /// Sets up the GL resources for drawing the scene on `renderer`. The result belongs to that
+    /// renderer and must be dropped and rebuilt along with it.
+    pub fn new(renderer: &mut GlowRenderer) -> Result<Self, String> {
+        let scenegl = renderer
+            .with_context(|gl| unsafe { SceneGl::new(gl) })
+            .map_err(|err| format!("Failed to make GL context current: {}", err))??;
+        Ok(Self {
+            scenegl: Rc::new(scenegl),
             windows: HashMap::new(),
             id: Id::new(),
             commit: CommitCounter::default(),
-        }
+        })
     }
 
     /// Re-render any damaged window textures and build the element that draws the scene.
@@ -148,20 +153,6 @@ impl SceneRenderer {
         output_geo: Rectangle<i32, Logical>,
         output_cameras: &mut HashMap<OutputKey, Camera>,
     ) -> Option<SceneElement> {
-        if self.scenegl.is_none() {
-            match renderer.with_context(|gl| unsafe { SceneGl::new(gl) }) {
-                Ok(Ok(scenegl)) => self.scenegl = Some(Rc::new(scenegl)),
-                Ok(Err(err)) => {
-                    warn!("Failed to set up scene GL resources: {}", err);
-                    return None;
-                }
-                Err(err) => {
-                    warn!("Failed to make GL context current: {}", err);
-                    return None;
-                }
-            }
-        }
-
         let scale = Scale::from(output.current_scale().fractional_scale());
 
         let placed: Vec<(&Window, Point<i32, Logical>)> = windows.into_iter().collect();
@@ -169,7 +160,7 @@ impl SceneRenderer {
 
         // `placed` is back to front, which is the order to draw in while all
         // windows are on the same plane.
-        let mut windowmodels = Vec::new();
+        let mut draw_windows = Vec::new();
         for &(window, location) in &placed {
             let bbox = window.bbox_with_popups();
             if bbox.is_empty() {
@@ -196,21 +187,8 @@ impl SceneRenderer {
                 * Mat4::from_translation(Vec3::new(origin.x as f32, -origin.y as f32, 0.0))
                 * Mat4::from_scale(Vec3::new(bbox.size.w as f32, bbox.size.h as f32, 1.0));
 
-            windowmodels.push(WindowModel { texture, model_matrix, shape: ShapeType::Quad });
-        }
-
-
-        // TODO: replace this with the Scenegl initializer currently commented out if its better to just pre-populate all shape models whether used or not
-        // Populate vbos for all shapes that actually appear in a window model
-        let scenegl = self.scenegl.as_mut()?;
-        // Rc::get_mut works because no SceneElement from the previous frame is still alive here.
-        // If that ever stops being true, use RefCell for the vbos map instead.
-        if let Some(gl_mut) = Rc::get_mut(scenegl) {
-            renderer.with_context(|gl| {
-                for wm in &windowmodels {
-                    gl_mut.vbos.entry(wm.shape).or_insert_with(|| wm.shape.make_vbo(gl));
-                }
-            }).ok()?;
+            let model = WindowModel { model_matrix, shape: ShapeType::Quad };
+            draw_windows.push(DrawWindow { texture, model });
         }
 
         let camera = output_cameras
@@ -223,9 +201,9 @@ impl SceneRenderer {
             id: self.id.clone(),
             commit: self.commit,
             size: output_geo.size.to_physical_precise_round(scale),
-            scenegl: Rc::clone(scenegl),
+            scenegl: Rc::clone(&self.scenegl),
             view_proj,
-            windowmodels,
+            draw_windows,
         })
     }
 
@@ -277,12 +255,6 @@ impl SceneRenderer {
     }
 }
 
-impl Default for SceneRenderer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 /// Sets the sampling state of a freshly created window texture, once.
 ///
 /// As of this writing, Smithay doesn't override any of this, 
@@ -319,7 +291,8 @@ fn transform_matrix(transform: Transform) -> Mat4 {
     )
 }
 
-/// GL object for drawing the scene, created once per renderer.
+/// GL objects for drawing the scene, created once per renderer and never modified after,
+/// so they can be shared with every frame's [`SceneElement`].
 #[derive(Debug, Clone)]
 struct SceneGl {
     program: glow::Program,
@@ -372,15 +345,11 @@ impl SceneGl {
                 .get_uniform_location(program, "u_tex")
                 .ok_or("missing uniform u_tex")?;
 
-            let vbos = HashMap::new();
-
-            // TODO: switch to this if its better than the lazy creation in SceneRenderer that currently happens
-            // requires adding strum to cargo.toml, use strum::{EnumIter, IntoEnumIterator};, and making ShapeType derive EnumIter
-            //Initialize VBOs for all the shapes here since we cant in draw as it needs to take a non-mut ref to self
-            // for shape in ShapeType::iter() {
-            //     let vbo = shape.make_vbo(gl);
-            //     vbos.insert(shape, vbo);
-            // }
+            // Every shape gets its VBO up front, so `draw` can always find it.
+            let mut vbos = HashMap::new();
+            for &shape in ShapeType::ALL {
+                vbos.insert(shape, shape.make_vbo(gl)?);
+            }
 
             Ok(Self {
                 program,
@@ -394,9 +363,9 @@ impl SceneGl {
         }
     }
 
-    /// Draws `windowmodels` in order. Leaves the GL state the way Smithay expects it: blending and
+    /// Draws `windows` in order. Leaves the GL state the way Smithay expects it: blending and
     /// viewport untouched, and no program, buffer or texture bound.
-    unsafe fn draw(&self, gl: &glow::Context, view_proj: Mat4, windowmodels: &[WindowModel]) {
+    unsafe fn draw(&self, gl: &glow::Context, view_proj: Mat4, windows: &[DrawWindow]) {
         unsafe {
             gl.use_program(Some(self.program));
             
@@ -404,11 +373,11 @@ impl SceneGl {
             gl.active_texture(glow::TEXTURE0);
             gl.uniform_1_i32(Some(&self.u_tex), 0);
 
-            for model in windowmodels {
+            for DrawWindow { texture, model } in windows {
                 let (vbo, nverts) = self.vbos[&model.shape];
                 gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
                 SceneVertex::setup_attribs(gl, self.a_pos, self.a_tex, self.reset_divisor);
-                let Some(tex_id) = NonZeroU32::new(model.texture.tex_id()) else {
+                let Some(tex_id) = NonZeroU32::new(texture.tex_id()) else {
                     continue;
                 };
                 gl.bind_texture(glow::TEXTURE_2D, Some(glow::NativeTexture(tex_id)));
@@ -438,7 +407,7 @@ pub struct SceneElement {
     size: Size<i32, Physical>,
     scenegl: Rc<SceneGl>,
     view_proj: Mat4,
-    windowmodels: Vec<WindowModel>,
+    draw_windows: Vec<DrawWindow>,
 }
 
 impl Element for SceneElement {
@@ -470,7 +439,7 @@ impl RenderElement<GlowRenderer> for SceneElement {
         _cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
         let transed_view_proj = transform_matrix(frame.transformation()) * self.view_proj;
-        frame.with_context(|gl| unsafe { self.scenegl.draw(gl, transed_view_proj, &self.windowmodels) })
+        frame.with_context(|gl| unsafe { self.scenegl.draw(gl, transed_view_proj, &self.draw_windows) })
         // When implementing SBS stereo which likely will change the viewport, 
         // need to do viewport cleanup like so:
         // let mut vp = [0i32; 4];
@@ -522,20 +491,32 @@ impl SceneVertex {
 
 
 
-#[derive(Debug, Clone)]
+/// Where a window is in the world and what shape it is drawn as: pure scene geometry, with
+/// no GPU resources, so it can be shared with hit testing (see `WindowStore`).
+#[derive(Debug, Clone, Copy)]
 pub struct WindowModel {
-    texture: GlesTexture,
-    model_matrix: Mat4,
-    shape: ShapeType,
+    /// Places the unit shape (anchored by `QUAD_ANCHOR`) in world space.
+    pub(crate) model_matrix: Mat4,
+    pub(crate) shape: ShapeType,
 }
 
+/// One window to draw this frame: a snapshot of its geometry paired with the texture
+/// rendered for it in stage 1. Only lives inside a [`SceneElement`].
+#[derive(Debug, Clone)]
+struct DrawWindow {
+    texture: GlesTexture,
+    model: WindowModel,
+}
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-enum ShapeType {
+pub(crate) enum ShapeType {
     Quad,
 }
 
 impl ShapeType {
+    /// Every shape type. Keep in sync with the enum: `SceneGl::new` makes a VBO for each.
+    const ALL: &'static [ShapeType] = &[ShapeType::Quad];
+
     /// Returns the vertices for the given shape type. 
     /// The convention is that the shape be centered at the origin.
     /// x/y should be of size 1, and will be scaled by the window size.
@@ -553,17 +534,17 @@ impl ShapeType {
         }
     }
 
-    fn make_vbo(&self, gl: &glow::Context) -> (NativeBuffer, i32) {
+    fn make_vbo(&self, gl: &glow::Context) -> Result<(NativeBuffer, i32), String> {
         let vertices = self.get_vertices();
         let vbo = unsafe {
-            let vbo = gl.create_buffer().unwrap();
+            let vbo = gl.create_buffer()?;
             gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
             gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, bytemuck::cast_slice(&vertices), glow::STATIC_DRAW);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
             vbo
         };
-        
-        (vbo, vertices.len() as i32)
+
+        Ok((vbo, vertices.len() as i32))
     }
 }
 

@@ -122,13 +122,15 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
 
     let damage_tracker = OutputDamageTracker::from_output(&output);
 
+    let scene_renderer = SceneRenderer::new(&mut renderer).expect("Failed to set up scene renderer");
+
     let data = X11Data {
         surface,
         renderer,
         damage_tracker,
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
-        scene_renderer: SceneRenderer::new(),
+        scene_renderer,
     };
 
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);

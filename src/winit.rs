@@ -120,12 +120,14 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
 
     let damage_tracker = OutputDamageTracker::from_output(&output);
 
+    let scene_renderer = SceneRenderer::new(backend.renderer()).expect("Failed to set up scene renderer");
+
     let data = WinitData {
         backend,
         damage_tracker,
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
-        scene_renderer: SceneRenderer::new(),
+        scene_renderer,
     };
 
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);
