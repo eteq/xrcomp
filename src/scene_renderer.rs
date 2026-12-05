@@ -523,7 +523,7 @@ impl SceneVertex {
 
 
 #[derive(Debug, Clone)]
-struct WindowModel {
+pub struct WindowModel {
     texture: GlesTexture,
     model_matrix: Mat4,
     shape: ShapeType,

@@ -1,14 +1,20 @@
 //! The compositor's collection of windows: what windows exist, their locations,
 //! the outputs that overlap with them.
 //!
+//! This module is arranged in multiple impl blocks for different aspects of
+//!  window and output management. These might later become traints if there's 
+//! need for more flexibility.
 
 use smithay::{
-    desktop::{Window, WindowSurfaceType},
-    output::Output,
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    desktop::{Window, WindowSurfaceType}, 
+    output::Output, 
+    reexports::wayland_server::protocol::wl_surface::WlSurface, 
     utils::{IsAlive, Logical, Point, Rectangle},
 };
-use glam::Mat4;
+use std::collections::HashMap;
+use glam::{Mat4, Vec3};
+
+use crate::{state::OutputKey, scene_renderer::{WindowModel, Camera}};
 
 #[derive(Clone, Debug)]
 struct WindowEntry {
@@ -75,7 +81,79 @@ impl WindowStore {
             w.set_activated(Some(w) == window);
         }
     }
+}
 
+impl WindowStore {
+    // --- Outputs ---
+    // Note the location/geometry of outputs is to be interpreted as *pointer space* geometry 
+    // (logical pixels in smithay's language), since
+    // the "plane"/desktop idiom does not aplly to a 3d renderer.  That is, each output is put in a
+    // location that purely cooresponds to how the pointer should move between the outputs, rather
+    // than having any connection to where the windows are.
+
+    /// Adds an output at the given location on the 2D pointer-space plane, or update the location if it already exists.
+    pub fn add_output_at(&mut self, output: &Output, _location: impl Into<Point<i32, Logical>>) {
+
+        self.output_vec.push(output.clone());
+        // TODO: store the location as well - for now we implicitly assume they're all at (0,0)
+    }
+
+    pub fn remove_output(&mut self, output: &Output){
+        self.output_vec.retain(|o| o != output);
+    }
+
+    pub fn outputs(&self) -> impl Iterator<Item = &Output> {
+        self.output_vec.iter()
+    }
+
+    /// The output's rectangle on the 2D plane, in logical pixels.
+    pub fn output_geometry(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
+        if self.output_vec.contains(output) {
+            let location: Point<i32, Logical> = Point::from((0, 0)); // TODO: update with location info
+            match output.current_mode() {
+                Some(mode) =>  {
+                    Some(Rectangle::new(
+                        location,
+                        output.current_transform()
+                            .transform_size(mode.size)
+                            .to_f64()
+                            .to_logical(output.current_scale().fractional_scale())
+                            .to_i32_ceil(),
+                    ))
+                },
+                None => None,
+            }
+        } else {
+            None
+        }
+    }
+
+    /// The outputs a window is currently shown on (as of the last [`Self::refresh`]).
+    pub fn outputs_for_window(&self, _window: &Window) -> Vec<Output> {
+        // TODO: make this smarter and not just assume every window is in every output
+        self.output_vec.clone()
+    }
+}
+
+impl WindowStore {
+    // --- Maintenance ---
+
+    /// Drops dead windows and sends output enter/leave events to clients.
+    ///
+    /// Should be called periodically, ideally before every flush of the wayland clients.
+    pub fn refresh(&mut self) {
+        self.window_vec.retain(|e| e.alive());
+
+        // TODO: call Window.output_enter and Window.output_leave on relevant outputs or maybe just Output.enter(&surface)/Output.leave(&surface)
+
+        for output in self.outputs() {
+            output.cleanup();
+        }
+    }
+}
+
+
+impl WindowStore {
     // --- Temporary 2D-plane shim (to be replaced by 3D placement / ray casting) ---
     // For now every window is treated as a flat quad of its geometry size (in logical pixels),
     // centered on the 2D plane at the x/y translation of its pose (so an identity pose means
@@ -157,68 +235,44 @@ impl WindowStore {
                 .map(|(s, p)| (s, (p + location).to_f64()))
         })
     }
+}
 
-    // --- Outputs ---
-    // Note the location/geometry of outputs is to be interpreted as *pointer space* geometry, since
-    // the "plane"/desktop idiom does not aplly to a 3d renderer.  That is, each output is put in a
-    // location that purely cooresponds to how the pointer should move between the outputs, rather
-    // than having any connection to where the windows are.
+impl WindowStore {
+    // --- Locating ---
+    // Window location, orientation, and hit testing
 
-    /// Adds an output at the given location on the 2D pointer-space plane, or update the location if it already exists.
-    pub fn add_output_at(&mut self, output: &Output, _location: impl Into<Point<i32, Logical>>) {
-
-        self.output_vec.push(output.clone());
-        // TODO: store the location as well - for now we implicitly assume they're all at (0,0)
-    }
-
-    pub fn remove_output(&mut self, output: &Output){
-        self.output_vec.retain(|o| o != output);
-    }
-
-    pub fn outputs(&self) -> impl Iterator<Item = &Output> {
-        self.output_vec.iter()
-    }
-
-    /// The output's rectangle on the 2D plane, in logical pixels.
-    pub fn output_geometry(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
-        if self.output_vec.contains(output) {
-            let location: Point<i32, Logical> = Point::from((0, 0)); // TODO: update with location info
-            match output.current_mode() {
-                Some(mode) =>  {
-                    Some(Rectangle::new(
-                        location,
-                        output.current_transform()
-                            .transform_size(mode.size)
-                            .to_f64()
-                            .to_logical(output.current_scale().fractional_scale())
-                            .to_i32_ceil(),
-                    ))
-                },
-                None => None,
+    /// Casts a ray from a pixel location in NDC and returns the window it hits and where
+    /// it hits in texture coordinates.
+    pub fn cast_ray_to_window(&self, 
+                              pxpoint: Point<f64, Logical>, 
+                              output_cameras: &HashMap<OutputKey, Camera>,
+                              window_model: &WindowModel) -> Option<(&Window)> {
+        // we find the first output that contains the point because there really should be only one.
+        let pxpoint_i32 = pxpoint.to_i32_round();
+        let output = self.output_vec.iter().find(|o| { 
+            match self.output_geometry(o) {
+                Some(g) => g.contains(pxpoint_i32),
+                None => false,
             }
-        } else {
-            None
-        }
+        })?;
+        let output_geo = self.output_geometry(output)?;
+
+        let camera = output_cameras.get(&OutputKey::from(output))?;
+
+        let vp_mat = camera.projection(output_geo.size) * camera.view;
+        let vp_inv = vp_mat.inverse();
+
+        let output_pxpoint = pxpoint - output_geo.loc.to_f64();
+        let x_ndc = 2.0 * output_pxpoint.x / output_geo.size.to_f64().w - 1.0;
+        let y_ndc = 2.0 * output_pxpoint.y / output_geo.size.to_f64().h - 1.0;
+
+        let ray_near = vp_inv.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, -1.0));
+        let ray_far = vp_inv.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, 1.0));
+        let ray_dir = (ray_far - ray_near).normalize();
+
+
+        //Some(&self.window_vec.first()?.window)
+        None
     }
 
-    /// The outputs a window is currently shown on (as of the last [`Self::refresh`]).
-    pub fn outputs_for_window(&self, _window: &Window) -> Vec<Output> {
-        // TODO: make this smarter and not just assume every window is in every output
-        self.output_vec.clone()
-    }
-
-    // --- Maintenance ---
-
-    /// Drops dead windows and sends output enter/leave events to clients.
-    ///
-    /// Should be called periodically, ideally before every flush of the wayland clients.
-    pub fn refresh(&mut self) {
-        self.window_vec.retain(|e| e.alive());
-
-        // TODO: call Window.output_enter and Window.output_leave on relevant outputs or maybe just Output.enter(&surface)/Output.leave(&surface)
-
-        for output in self.outputs() {
-            output.cleanup();
-        }
-    }
 }
