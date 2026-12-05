@@ -390,16 +390,11 @@ impl State<UdevData> {
             .build_render_element(cursor_pos, scale);
 
         let backend = &mut self.backend_data;
-        let scene_element = match self.window_store.output_geometry(&output) {
-            Some(output_geo) => backend.scene_renderer.prepare(
+        let scene_element = backend.scene_renderer.prepare(
                 &mut backend.renderer,
-                self.window_store.placed_windows(),
+                &self.window_store,
                 &output,
-                output_geo,
-                &mut self.output_cameras,
-            ),
-            None => None,
-        };
+                &mut self.output_cameras);
         let elements = collect_output_elements(cursor_element, scene_element);
 
         let Some(surface) = self.backend_data.surfaces.get_mut(&crtc) else {

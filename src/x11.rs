@@ -194,16 +194,11 @@ fn render_frame(state: &mut State<X11Data>, output: &Output) -> bool {
 
     let backend_data = &mut state.backend_data;
 
-    let scene_element = match state.window_store.output_geometry(output) {
-        Some(output_geo) => backend_data.scene_renderer.prepare(
+    let scene_element = backend_data.scene_renderer.prepare(
             &mut backend_data.renderer,
-            state.window_store.placed_windows(),
+            &state.window_store,
             output,
-            output_geo,
-            &mut state.output_cameras,
-        ),
-        None => None,
-    };
+            &mut state.output_cameras);
 
     let (mut buffer, age) = match backend_data.surface.buffer() {
         Ok(b) => b,

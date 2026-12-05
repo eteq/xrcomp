@@ -19,7 +19,7 @@ use crate::{state::OutputKey, scene_renderer::{SceneVertex, Camera}};
 #[derive(Clone, Debug)]
 struct WindowEntry {
     window: Window,
-    pose: Mat4,
+    model: WindowModel,
 }
 
 impl IsAlive for WindowEntry{
@@ -50,11 +50,11 @@ impl WindowStore {
     /// Adds a window on top of the stack, setting the location/orientation if one is given or using a default if not.
     /// Does not change which window is activated.
     pub fn add_window(&mut self, window: Window, pose: Option<Mat4>) {
-        let entry_pose = match pose {
-            Some(p) => p,
-            None => Mat4::IDENTITY 
-        };  
-        self.window_vec.push(WindowEntry { window, pose: entry_pose });
+        let model = match pose {
+            Some(p) => WindowModel { model_matrix: p, shape: WindowModel::default().shape },
+            None => WindowModel::default(),
+        };
+        self.window_vec.push(WindowEntry { window, model });
     }
 
     /// Removes a window if it is present, does nothing if it is not
@@ -180,7 +180,7 @@ impl WindowStore {
 
     /// The plane location of the entry's geometry origin (see [`Self::plane_location`]).
     fn entry_plane_location(entry: &WindowEntry) -> Point<i32, Logical> {
-        let t = entry.pose.w_axis;
+        let t = entry.model.model_matrix.w_axis;
         let size = entry.window.geometry().size;
         Point::from((
             t.x.round() as i32 - size.w / 2,
@@ -282,13 +282,22 @@ impl WindowStore {
 #[derive(Debug, Clone, Copy)]
 pub struct WindowModel {
     /// Places the unit shape (anchored by `QUAD_ANCHOR`) in world space.
-    pub(crate) model_matrix: Mat4,
-    pub(crate) shape: ShapeType,
+    pub model_matrix: Mat4,
+    pub shape: ShapeType,
+}
+
+impl Default for WindowModel {
+    fn default() -> Self {
+        Self {
+            model_matrix: Mat4::IDENTITY,
+            shape: ShapeType::Quad,
+        }
+    }
 }
 
 
 #[derive(Debug, Clone, Copy, Hash, PartialEq, Eq)]
-pub(crate) enum ShapeType {
+pub enum ShapeType {
     Quad,
 }
 

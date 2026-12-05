@@ -200,16 +200,11 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
     };
 
     let cursor_element = state.cursor.build_render_element(cursor_pos, scale);
-    let scene_element = match state.window_store.output_geometry(output) {
-        Some(output_geo) => scene_renderer.prepare(
+    let scene_element = scene_renderer.prepare(
             backend.renderer(),
-            state.window_store.placed_windows(),
-            output,
-            output_geo,
-            &mut state.output_cameras,
-        ),
-        None => None,
-    };
+            &state.window_store,
+            &output,
+            &mut state.output_cameras);
     let elements = collect_output_elements(cursor_element, scene_element);
 
     let render_res = {

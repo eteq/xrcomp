@@ -34,15 +34,12 @@ use smithay::{
             glow::{GlowFrame, GlowRenderer},
             utils::CommitCounter,
         },
-    },
-    desktop::Window,
-    output::Output,
-    utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+    }, desktop::Window, output::{self, Output}, utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
 };
 use bytemuck;
 use tracing::warn;
 
-use crate::{state::OutputKey, window_store::{WindowModel, ShapeType}};
+use crate::{state::OutputKey, window_store::{WindowStore, WindowModel, ShapeType}};
 
 const VERTEX_SHADER: &str = r#"#version 100
 attribute vec3 a_pos;
@@ -109,7 +106,7 @@ impl Camera {
 #[derive(Debug)]
 pub struct SceneRenderer {
     scenegl: Rc<SceneGl>,
-    windows: HashMap<Window, WindowTexture>,
+    window_textures: HashMap<Window, WindowTexture>,
     id: Id,
     commit: CommitCounter,
 }
@@ -132,7 +129,7 @@ impl SceneRenderer {
             .map_err(|err| format!("Failed to make GL context current: {}", err))??;
         Ok(Self {
             scenegl: Rc::new(scenegl),
-            windows: HashMap::new(),
+            window_textures: HashMap::new(),
             id: Id::new(),
             commit: CommitCounter::default(),
         })
@@ -148,15 +145,15 @@ impl SceneRenderer {
     pub fn prepare<'a>(
         &mut self,
         renderer: &mut GlowRenderer,
-        windows: impl IntoIterator<Item = (&'a Window, Point<i32, Logical>)>,
+        window_store: &WindowStore,
         output: &Output,
-        output_geo: Rectangle<i32, Logical>,
         output_cameras: &mut HashMap<OutputKey, Camera>,
     ) -> Option<SceneElement> {
         let scale = Scale::from(output.current_scale().fractional_scale());
+        let output_geo = window_store.output_geometry(output)?;
 
-        let placed: Vec<(&Window, Point<i32, Logical>)> = windows.into_iter().collect();
-        self.windows.retain(|window, _| placed.iter().any(|(w, _)| *w == window));
+        let placed: Vec<(&Window, Point<i32, Logical>)> = window_store.placed_windows().into_iter().collect();
+        self.window_textures.retain(|window, _| placed.iter().any(|(w, _)| *w == window));
 
         // `placed` is back to front, which is the order to draw in while all
         // windows are on the same plane.
@@ -218,13 +215,13 @@ impl SceneRenderer {
         let buffer_size = (size.w, size.h).into();
 
         let needs_new_texture = self
-            .windows
+            .window_textures
             .get(window)
             .is_none_or(|entry| entry.texture.size() != buffer_size);
         if needs_new_texture {
             let texture: GlesTexture = renderer.create_buffer(Fourcc::Abgr8888, buffer_size)?;
             renderer.with_context(|gl| unsafe { init_texture_params(gl, &texture) })?;
-            self.windows.insert(
+            self.window_textures.insert(
                 window.clone(),
                 WindowTexture {
                     texture,
@@ -233,7 +230,7 @@ impl SceneRenderer {
                 },
             );
         }
-        let entry = self.windows.get_mut(window).unwrap();
+        let entry = self.window_textures.get_mut(window).unwrap();
 
         // Place the bbox's top-left corner at the texture's origin.
         let location = Point::<i32, Logical>::from((-bbox.loc.x, -bbox.loc.y)).to_physical_precise_round(scale);
@@ -455,7 +452,7 @@ impl RenderElement<GlowRenderer> for SceneElement {
 /// A vertex in the scene, consisting of a position and texture coordinates.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-pub struct SceneVertex {
+pub(crate) struct SceneVertex {
     pos: Vec3,
     st: Vec2,
 }
@@ -464,6 +461,7 @@ impl SceneVertex {
     pub fn new(pos: Vec3, st: Vec2) -> Self {
         Self { pos, st }
     }
+
     fn setup_attribs(gl: &glow::Context, pos: u32, tex: u32, reset_divisor: bool) {
         let stride = size_of::<SceneVertex>() as i32;
         let offset_pos = offset_of!(SceneVertex, pos) as i32;
