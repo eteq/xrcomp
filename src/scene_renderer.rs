@@ -152,17 +152,14 @@ impl SceneRenderer {
         let scale = Scale::from(output.current_scale().fractional_scale());
         let output_geo = window_store.output_geometry(output)?;
 
-        let placed: Vec<(&Window, Point<i32, Logical>)> = window_store.placed_windows().into_iter().collect();
-        self.window_textures.retain(|window, _| placed.iter().any(|(w, _)| *w == window));
+        self.window_textures.retain(|window, _| window_store.windows().any(|w| w == window));
 
-        // `placed` is back to front, which is the order to draw in while all
-        // windows are on the same plane.
         let mut draw_windows = Vec::new();
-        for &(window, location) in &placed {
+        for window_entry in window_store.window_entries() {
+            let window = &window_entry.window;
             let bbox = window.bbox_with_popups();
-            if bbox.is_empty() {
-                continue;
-            }
+            if bbox.is_empty() { continue; }
+
             let texture = match self.render_window_texture(renderer, window, bbox, scale) {
                 Ok(texture) => texture,
                 Err(err) => {
@@ -171,21 +168,7 @@ impl SceneRenderer {
                 }
             };
 
-            // World units are logical pixels, with x right, y up and z out of the screen
-            // (toward the viewer); a right-handed system,
-            // 2D plane coordinates are y-down, so a plane point (x, y) sits at world
-            // (x, -y, 0).
-            // The surface origin sits at the window's plane location minus its geometry
-            // offset, and the texture covers `bbox` relative to that origin.
-            let origin = location - window.geometry().loc + bbox.loc;
-            // The unit quad (see `QUAD_ANCHOR`) hangs down from its top-left corner, so
-            // translating it to the origin's world position puts the window's top-left there.
-            let model_matrix = Mat4::IDENTITY // Later replace with a position?
-                * Mat4::from_translation(Vec3::new(origin.x as f32, -origin.y as f32, 0.0))
-                * Mat4::from_scale(Vec3::new(bbox.size.w as f32, bbox.size.h as f32, 1.0));
-
-            let model = WindowModel { model_matrix, shape: ShapeType::Quad };
-            draw_windows.push(DrawWindow { texture, model });
+            draw_windows.push(DrawWindow { texture, model: window_entry.model });
         }
 
         let camera = output_cameras

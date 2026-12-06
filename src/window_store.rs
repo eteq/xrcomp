@@ -17,9 +17,9 @@ use glam::{Mat4, Vec2,Vec3};
 use crate::{state::OutputKey, scene_renderer::{SceneVertex, Camera}};
 
 #[derive(Clone, Debug)]
-struct WindowEntry {
-    window: Window,
-    model: WindowModel,
+pub struct WindowEntry {
+    pub window: Window,
+    pub model: WindowModel,
 }
 
 impl IsAlive for WindowEntry{
@@ -65,6 +65,11 @@ impl WindowStore {
     /// All windows in stacking order, back to front.
     pub fn windows(&self) -> impl DoubleEndedIterator<Item = &Window> + ExactSizeIterator {
         self.window_vec.iter().map(|entry| &entry.window)
+    }
+
+    /// All windows in stacking order, back to front, with their associated models.
+    pub fn window_entries(&self) -> impl DoubleEndedIterator<Item = &WindowEntry> + ExactSizeIterator {
+        self.window_vec.iter()
     }
 
     /// The window whose toplevel has the given (root) `wl_surface`, if any.
