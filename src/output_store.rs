@@ -114,6 +114,14 @@ impl OutputStore {
         oe.camera.update_proj(geo.size);
     }
 
+    /// Updates every output's camera projection, for when the config changes.
+    pub fn update_all_camera_projs(&mut self) {
+        let outputs: Vec<Output> = self.outputs().cloned().collect();
+        for output in &outputs {
+            self.update_camera_proj(output);
+        }
+    }
+
     pub fn remove_output(&mut self, output: &Output) {
         self.output_vec.retain(|o| o.output != *output);
     }

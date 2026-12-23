@@ -222,7 +222,11 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     pub fn reload_config(&mut self)  -> Result<(), Box<dyn error::Error>> {
         let new_config = conf::load_config()?;
         match self.update_config(new_config) {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                // The cameras read the config file themselves, so only do this once it's been accepted
+                self.output_store.update_all_camera_projs();
+                Ok(())
+            }
             Err(mut errs) => Err(errs.remove(0)) // just return the first
         }
     }
