@@ -63,9 +63,6 @@ void main() {
 }
 "#;
 
-/// Moves the centered unit quad so its top-left corner is at the origin, i.e. it spans
-/// [0, 1] in x and [-1, 0] for y. Model matrices then place a window by its top-left corner.
-const QUAD_ANCHOR: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Y, Vec4::Z, Vec4::new(0.5, -0.5, 0.0, 1.0));
 
 /// GPU cache for drawing the scene: per-window textures and the GL objects for the quad
 /// pass. Everything in here belongs to one renderer, so it lives next to that renderer in
@@ -313,7 +310,6 @@ impl SceneGl {
         unsafe {
             gl.use_program(Some(self.program));
             
-
             gl.active_texture(glow::TEXTURE0);
             gl.uniform_1_i32(Some(&self.u_tex), 0);
 
@@ -326,7 +322,7 @@ impl SceneGl {
                 };
                 gl.bind_texture(glow::TEXTURE_2D, Some(glow::NativeTexture(tex_id)));
 
-                let mvp = view_proj * model.model_matrix * QUAD_ANCHOR;
+                let mvp = view_proj * model.model_matrix;
                 gl.uniform_matrix_4_f32_slice(Some(&self.u_mvp), false, &mvp.to_cols_array());
 
                 gl.draw_arrays(SceneVertex::DRAW_MODE, 0, nverts);
