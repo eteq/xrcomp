@@ -1,6 +1,8 @@
 use confy;
 use serde::{Serialize, Deserialize};
 
+use smithay::output::Output;
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct XrcompConfig {
     pub compositor_modifier: ModifierKey,
@@ -15,9 +17,9 @@ pub struct XrcompConfig {
     pub pan_step_deg: f32,
     pub cursor_size: u32,
     pub cursor_color: String,
-    pub convergence_plane_to_pixel_ratio: f32,
-    pub far_to_convergence_plane_ratio: f32,
-    pub near_to_convergence_plane_ratio: f32,
+    pub focal_length_pixels: f32,
+    pub far_to_focal_ratio: f32,
+    pub near_to_focal_ratio: f32,
 }
 
 impl Default for XrcompConfig {
@@ -35,9 +37,9 @@ impl Default for XrcompConfig {
             quit_compositor_key_timeout_ms: 1000,
             cursor_size: 10,
             cursor_color: String::from("#E64C1AFF"),
-            convergence_plane_to_pixel_ratio: 1.0,
-            far_to_convergence_plane_ratio: 10.0,
-            near_to_convergence_plane_ratio: 0.5,
+            focal_length_pixels: 1000.0,
+            far_to_focal_ratio: 100.0,
+            near_to_focal_ratio: 0.01,
         }
     }
 }
@@ -79,4 +81,26 @@ pub fn write_config(config: &XrcompConfig) -> Result<(), confy::ConfyError> {
 
 pub fn get_config_path() -> Result<std::path::PathBuf, confy::ConfyError> {
     confy::get_configuration_file_path("xrcomp", None)
-}   
+}
+
+
+/// A unique key identifying an output based on its connector name and physical properties.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct OutputKey {
+    connectorname: String,
+    make: String,
+    model: String,
+    serial_number: String,
+}
+
+impl From<&Output> for OutputKey {
+    fn from(output: &Output) -> Self {
+        let pps = output.physical_properties();
+        OutputKey {
+            connectorname: output.name(),
+            make: pps.make,
+            model: pps.model,
+            serial_number: pps.serial_number,
+        }
+    }
+}

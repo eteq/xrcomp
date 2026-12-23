@@ -11,9 +11,7 @@ use smithay::{
     utils::SERIAL_COUNTER,
 };
 
-use glam::Mat4;
-
-use crate::state::{Backend, State, OutputKey};
+use crate::state::{Backend, State};
 use xrcomp::ipc::CompositorAction;
 
 impl<BackendData: Backend + 'static> State<BackendData> {
@@ -71,30 +69,30 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                 let serial = SERIAL_COUNTER.next_serial();
                 let under = self.surface_under(location);
 
-                pointer.relative_motion(
-                    self,
-                    under.clone(),
-                    &RelativeMotionEvent {
-                        delta: event.delta(),
-                        delta_unaccel: event.delta_unaccel(),
-                        time: event.time(),
-                    },
-                );
                 pointer.motion(
                     self,
-                    under,
+                    under.clone(),
                     &MotionEvent {
                         location,
                         serial,
                         time: event.time(),
                     },
                 );
+                pointer.relative_motion(
+                    self,
+                    under,
+                    &RelativeMotionEvent {
+                        delta: event.delta(),
+                        delta_unaccel: event.delta_unaccel(),
+                        time: event.time(),
+                    },
+                );
                 pointer.frame(self);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let output = self.window_store.outputs().next().unwrap();
+                let output = self.output_store.outputs().next().unwrap();
 
-                let output_geo = self.window_store.output_geometry(output).unwrap();
+                let output_geo = self.output_store.output_geometry(output).unwrap();
 
                 let pos = event.position_transformed(output_geo.size) + output_geo.loc.to_f64();
 
@@ -126,26 +124,28 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                 let button_state = event.state();
 
                 if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
-                    if let Some(window) = self
-                        .window_store
-                        .window_under_2d(pointer.current_location())
-                        .map(|(w, _)| w.clone())
-                    {
-                        self.window_store.activate(Some(&window));
-                        keyboard.set_focus(
-                            self,
-                            Some(window.toplevel().unwrap().wl_surface().clone()),
-                            serial,
-                        );
-                        self.window_store.windows().for_each(|window| {
-                            window.toplevel().unwrap().send_pending_configure();
-                        });
-                    } else {
-                        self.window_store.activate(None);
-                        self.window_store.windows().for_each(|window| {
-                            window.toplevel().unwrap().send_pending_configure();
-                        });
-                        keyboard.set_focus(self, Option::<WlSurface>::None, serial);
+                    if let Some(output) = self.output_store.output_at_position(pointer.current_location()) {
+                        if let Some(oe) = self.output_store.output_entry(output) {
+                            if let Some(window) = self.window_store.cast_ray_to_first_window(pointer.current_location(), 
+                                &oe.camera, oe.output_geometry().unwrap())
+                                .map(|(w, _)| w.clone()) {
+                                self.window_store.activate(Some(&window));
+                                keyboard.set_focus(
+                                    self,
+                                    Some(window.toplevel().unwrap().wl_surface().clone()),
+                                    serial,
+                                );
+                                self.window_store.windows().for_each(|window| {
+                                    window.toplevel().unwrap().send_pending_configure();
+                                });
+                            } else {
+                                self.window_store.activate(None);
+                                self.window_store.windows().for_each(|window| {
+                                    window.toplevel().unwrap().send_pending_configure();
+                                });
+                                keyboard.set_focus(self, Option::<WlSurface>::None, serial);
+                            }
+                        }
                     }
                 };
 
@@ -158,6 +158,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                         time: event.time(),
                     },
                 );
+                
                 pointer.frame(self);
             }
             InputEvent::PointerAxis { event, .. } => {
@@ -257,15 +258,14 @@ pub enum PanDirection {
 
 fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, degs: f32) -> Result<(), ()> {
     if let Some(output) = state.get_focused_output() {
-        if let Some(camera) = state.output_cameras.get_mut(&OutputKey::from(&output)) {
+        if let Some(oe) = state.output_store.output_entry_mut(&output) {
             let rads = degs.to_radians();
-            let panmat = match direction {
-                PanDirection::Left => { Mat4::from_rotation_y(rads) },
-                PanDirection::Right => { Mat4::from_rotation_y(-rads) },
-                PanDirection::Up => { Mat4::from_rotation_x(rads) },
-                PanDirection::Down => { Mat4::from_rotation_x(-rads) },
-            };
-            camera.view = panmat * camera.view;
+            match direction {
+                PanDirection::Left => { oe.camera.yaw(-rads); },
+                PanDirection::Right => { oe.camera.yaw(rads); },
+                PanDirection::Up => { oe.camera.pitch(rads); },
+                PanDirection::Down => { oe.camera.pitch(-rads); },
+            }
             return Ok(());
         }
     }

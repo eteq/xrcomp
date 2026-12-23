@@ -1,15 +1,15 @@
-use std::{ffi::OsString, sync::Arc, time::Instant, mem, error, collections::HashMap};
+use std::{ffi::OsString, sync::Arc, time::Instant, mem, error};
 
 use smithay::{
     desktop::{PopupManager, Window}, input::{Seat, SeatState, pointer::PointerHandle}, 
     output::Output,
     reexports::{
+        wayland_server::protocol::wl_surface::WlSurface,
         calloop::{EventLoop, Interest, LoopHandle, Mode, PostAction, generic::Generic}, wayland_server::{
             Display, DisplayHandle,
             backend::{ClientData, ClientId, DisconnectReason},
-            protocol::wl_surface::WlSurface,
         }, 
-    }, utils::{Logical, Point}, wayland::{
+    }, wayland::{
         compositor::{CompositorClientState, CompositorState},
         output::OutputManagerState,
         selection::data_device::DataDeviceState,
@@ -17,13 +17,14 @@ use smithay::{
         shm::ShmState,
         socket::ListeningSocketSource,
     },
+    utils::{Logical, Point},
 };
 use tracing::{info, warn};
 
 use crate::render_helpers::Cursor;
 use crate::compositor_ipc::init_ipc_listener;
 use crate::window_store::WindowStore;
-use crate::scene_renderer::Camera;
+use crate::output_store::OutputStore;
 
 use xrcomp::ipc::get_first_free_default_socket_name;
 use xrcomp::conf;
@@ -46,6 +47,7 @@ pub struct State<BackendData: Backend + 'static> {
     pub loop_handle: LoopHandle<'static, State<BackendData>>,
     pub running: bool,
 
+    pub output_store: OutputStore,
     pub window_store: WindowStore,
     pub popups: PopupManager,
 
@@ -63,8 +65,6 @@ pub struct State<BackendData: Backend + 'static> {
     pub seat: Seat<Self>,
 
     pub cursor: Cursor,
-
-    pub output_cameras: HashMap<OutputKey, Camera>,
 
     #[allow(dead_code)]
     pub ipc_socket_name: String,
@@ -103,6 +103,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         cursor.set_color_str(&config.cursor_color).expect("Failed to set cursor color from config");
         cursor.set_size(config.cursor_size);
 
+        let output_store = OutputStore::new();
         let window_store = WindowStore::new();
 
         let socket_name = Self::init_wayland_listener(display, event_loop);
@@ -140,6 +141,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             loop_handle: event_loop.handle(),
             running: true,
 
+            output_store,
             window_store,
             popups,
 
@@ -153,8 +155,6 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             seat,
 
             cursor,
-
-            output_cameras: HashMap::new(),
 
             ipc_socket_name,
             config,
@@ -193,7 +193,9 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     }
 
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.window_store.surface_under_2d(pos)
+        let output = self.output_store.output_at_position(pos)?;
+        let oe = self.output_store.output_entry(output).unwrap();
+        self.window_store.surface_under(pos, &oe.camera, oe.output_geometry()?)
     }
 
     pub fn pointer(&self) -> PointerHandle<Self> {
@@ -201,14 +203,16 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     }
 
     /// Clamp a logical position so the pointer can never leave the bounding
-    /// box of the (single) output.
+    /// box of the all the outputs.
     pub fn clamp_coords(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
-        let Some(output) = self.window_store.outputs().next() else {
-            return pos;
-        };
-        let geo = self.window_store.output_geometry(output).unwrap();
-        let x = pos.x.clamp(geo.loc.x as f64, (geo.loc.x + geo.size.w) as f64);
-        let y = pos.y.clamp(geo.loc.y as f64, (geo.loc.y + geo.size.h) as f64);
+        let bbox = self.output_store.output_bbox().unwrap();
+        let x_min = bbox.loc.x as f64;
+        let y_min = bbox.loc.y as f64;
+        let x_max = (bbox.loc.x + bbox.size.w) as f64;
+        let y_max = (bbox.loc.y + bbox.size.h) as f64;
+
+        let x = pos.x.clamp(x_min, x_max);
+        let y = pos.y.clamp(y_min, y_max);
         (x, y).into()
     }
 
@@ -255,7 +259,21 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
     pub fn get_focused_output(self: &mut Self) -> Option<Output> {
         let window = self.get_focused_window()?;
-        self.window_store.outputs_for_window(&window).into_iter().next()
+        let outputs = self.output_store.outputs_for_window(&window);
+
+        if outputs.len() > 1 {
+            warn!("Window is associated with multiple outputs, using the first one for get_focused_output.");
+        }
+        
+        outputs.into_iter().next()
+    }
+
+    /// Drops dead windows and sends output enter/leave events to clients.
+    ///
+    /// Should be called periodically, ideally before every flush of the wayland clients.
+    pub fn refresh(&mut self) {
+        self.window_store.refresh();
+        self.output_store.refresh();
     }
 
 }
@@ -270,24 +288,3 @@ impl ClientData for ClientState {
     fn initialized(&self, _client_id: ClientId) {}
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct OutputKey {
-    connectorname: String,
-    make: String,
-    model: String,
-    serial_number: String,
-}
-
-impl From<&Output> for OutputKey {
-    fn from(output: &Output) -> Self {
-        let pps = output.physical_properties();
-        OutputKey {
-            connectorname: output.name(),
-            make: pps.make,
-            model: pps.model,
-            serial_number: pps.serial_number,
-        }
-    }
-}
-

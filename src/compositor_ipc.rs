@@ -12,12 +12,10 @@ use smithay::wayland::{compositor::with_states, shell::xdg::XdgToplevelSurfaceDa
 
 use tracing::{warn, info};
 
-use glam::Mat4;
-
 use xrcomp::ipc::{Command, CommandResponse};
 use xrcomp::conf::{write_config, get_config_path};
 
-use crate::state::{Backend, State, OutputKey};
+use crate::state::{Backend, State};
 use crate::input::do_compositor_action;
 
 pub(crate) fn init_ipc_listener<B: Backend + 'static>(loop_handle: &LoopHandle<'static, State<B>>, socket_name: &str) {
@@ -54,7 +52,13 @@ pub(crate) fn init_ipc_listener<B: Backend + 'static>(loop_handle: &LoopHandle<'
 fn add_ipc_client<B: Backend + 'static>(state: &mut State<B>, stream: UdsStream) {
     info!("Client attempting to connect to IPC socket");
 
-    let mut read_buffer = Vec::new(); //TODO: FIX BUG
+    // TODO: FIX BUG: if a client disconnects without sending a complete command, this busy-loops.
+    // `read_to_end` returning Ok means EOF, but it's treated the same as WouldBlock below, so the
+    // incomplete message yields PostAction::Continue. A closed socket is always readable and the
+    // source is Mode::Level, so the callback then re-fires forever (and the fd leaks).
+    // get_first_free_default_socket_name() triggers this, as it connects and immediately drops.
+    // Fix: track whether EOF was hit, and only Continue on an incomplete message if it wasn't.
+    let mut read_buffer = Vec::new();
     let _ = state.loop_handle.insert_source(
         Generic::new(stream, Interest::READ, Mode::Level),
         move |_, stream, mut state| {
@@ -179,23 +183,13 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
 
                 result = Some(format!("Failed to get camera information"));
                 if let Some(fop) = state.get_focused_output() {
-                    if let (Some(camera), Some(output_geo)) = (
-                        state.output_cameras.get(&OutputKey::from(&fop)),
-                        state.window_store.output_geometry(&fop),
-                    ) {
-                        let v = &camera.view;
-                        let p = &camera.projection(output_geo.size);
-                        fn mat_info(mat: Mat4) -> String {
-                            let (s, r, t) = mat.to_scale_rotation_translation();
-                            let aa = r.to_axis_angle();
-                            format!("scale={:?}, rotation={:?} (axis-angle={:?}), translation={:?}", s, r, aa, t)
-                        }
+                    if let Some(oe) = state.output_store.output_entry(&fop) {
+                        oe.camera;
                         success = true;
-                        let vinfo = format!("Focused output view info: {}", mat_info(*v));
-                        let pinfo = format!("Focused output proj info: {}", mat_info(*p));
-                        let vpinfo = format!("Focused output vp info: {}", mat_info(*p * *v));
-                        let finfo = format!("Focused output camera focal length: {} logical px", camera.focal_length);
-                        result = Some(format!("{}\n{}\n{}\n{}", vinfo, pinfo, vpinfo, finfo));
+                        let vinfo = format!("Focused output camera location: {:?}", oe.camera.get_location());
+                        let oinfo = format!("Focused output camera orientation: {:?}", oe.camera.get_orientation());
+                        let vpinfo = format!("Focused output camera vp mat: {:?}", oe.camera.get_viewproj());
+                        result = Some(format!("{}\n{}\n{}", vinfo, oinfo, vpinfo));
                     }
                 }
             }

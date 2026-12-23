@@ -22,7 +22,7 @@ use smithay::{
 };
 
 use crate::{
-    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    //grabs::{MoveSurfaceGrab, ResizeSurfaceGrab}, // TODO: reenable - see main.rs
     state::{Backend, State},
     window_store::WindowStore,
 };
@@ -61,23 +61,24 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
-        let seat = Seat::from_resource(&seat).unwrap();
-        let wl_surface = surface.wl_surface();
+        // TODO: reimplement
+        // let seat = Seat::from_resource(&seat).unwrap();
+        // let wl_surface = surface.wl_surface();
 
-        if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
-            let pointer = seat.get_pointer().unwrap();
+        // if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
+        //     let pointer = seat.get_pointer().unwrap();
 
-            let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
-            let initial_window_location = self.window_store.plane_location(&window).unwrap();
+        //     let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
+        //     let initial_window_location = self.window_store.plane_location(&window).unwrap();
 
-            let grab = MoveSurfaceGrab {
-                start_data,
-                window,
-                initial_window_location,
-            };
+        //     let grab = MoveSurfaceGrab {
+        //         start_data,
+        //         window,
+        //         initial_window_location,
+        //     };
 
-            pointer.set_grab(self, grab, serial, Focus::Clear);
-        }
+        //     pointer.set_grab(self, grab, serial, Focus::Clear);
+        // }
     }
 
     fn resize_request(
@@ -85,33 +86,33 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         surface: ToplevelSurface,
         seat: wl_seat::WlSeat,
         serial: Serial,
-        edges: xdg_toplevel::ResizeEdge,
-    ) {
-        let seat = Seat::from_resource(&seat).unwrap();
-        let wl_surface = surface.wl_surface();
+        edges: xdg_toplevel::ResizeEdge) {
+        // TODO: reimplement
+        // let seat = Seat::from_resource(&seat).unwrap();
+        // let wl_surface = surface.wl_surface();
 
-        if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
-            let pointer = seat.get_pointer().unwrap();
+        // if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
+        //     let pointer = seat.get_pointer().unwrap();
 
-            let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
-            let initial_window_location = self.window_store.plane_location(&window).unwrap();
-            let initial_window_size = window.geometry().size;
+        //     let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
+        //     let initial_window_location = self.window_store.plane_location(&window).unwrap();
+        //     let initial_window_size = window.geometry().size;
 
-            surface.with_pending_state(|state| {
-                state.states.set(xdg_toplevel::State::Resizing);
-            });
+        //     surface.with_pending_state(|state| {
+        //         state.states.set(xdg_toplevel::State::Resizing);
+        //     });
 
-            surface.send_pending_configure();
+        //     surface.send_pending_configure();
 
-            let grab = ResizeSurfaceGrab::start(
-                start_data,
-                window,
-                edges.into(),
-                Rectangle::new(initial_window_location, initial_window_size),
-            );
+        //     let grab = ResizeSurfaceGrab::start(
+        //         start_data,
+        //         window,
+        //         edges.into(),
+        //         Rectangle::new(initial_window_location, initial_window_size),
+        //     );
 
-            pointer.set_grab(self, grab, serial, Focus::Clear);
-        }
+        //     pointer.set_grab(self, grab, serial, Focus::Clear);
+        // }
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
@@ -173,25 +174,26 @@ pub fn handle_commit(popups: &mut PopupManager, window_store: &WindowStore, surf
 
 impl<BackendData: Backend + 'static> State<BackendData> {
     fn unconstrain_popup(&self, popup: &PopupSurface) {
-        let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
-            return;
-        };
-        let Some(window) = self.window_store.find_toplevel(&root) else {
-            return;
-        };
+        // TODO: reimplement
+        // let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
+        //     return;
+        // };
+        // let Some(window) = self.window_store.find_toplevel(&root) else {
+        //     return;
+        // };
 
-        let output = self.window_store.outputs().next().unwrap();
-        // The output's rectangle on the plane (output_geometry is in pointer space).
-        let mut output_geo = self.window_store.output_geometry(output).unwrap();
-        output_geo.loc -= self.window_store.pointer_to_plane_offset();
-        let window_geo = self.window_store.plane_geometry(window).unwrap();
+        // let output = self.output_store.outputs().next().unwrap();
+        // // The output's rectangle on the plane (output_geometry is in pointer space).
+        // let mut output_geo = self.output_store.output_geometry(output).unwrap();
+        // output_geo.loc -= self.window_store.pointer_to_plane_offset();
+        // let window_geo = self.window_store.plane_geometry(window).unwrap();
 
-        let mut target = output_geo;
-        target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
-        target.loc -= window_geo.loc;
+        // let mut target = output_geo;
+        // target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
+        // target.loc -= window_geo.loc;
 
-        popup.with_pending_state(|state| {
-            state.geometry = state.positioner.get_unconstrained_geometry(target);
-        });
+        // popup.with_pending_state(|state| {
+        //     state.geometry = state.positioner.get_unconstrained_geometry(target);
+        // });
     }
 }

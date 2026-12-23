@@ -9,15 +9,15 @@
 //!    view/projection matrices. Drawing a window from several perspectives just means
 //!    sampling its texture several times.
 //!
-//! The coordinate convention is that world units are logical pixels. The convergence plane
+//! The coordinate convention is that world units are logical pixels. The focal plane
 //! for a given output is set by that output's physical size scaled by the configuration item
-//! for the `convergence_plane_to_pixel_ratio`.  Windows appear at the convergence plane for
+//! for the `focal_plength_pixel`.  Windows appear at the focal plane for
 //! the output they start on, but can be moved in 3D space thereafter. (TODO: actually make this true)
 
 use std::{collections::HashMap, num::NonZeroU32, mem::offset_of, rc::Rc};
 
 use glam::{
-    Affine2, Mat4, Vec2, Vec3, Vec4, camera::rh::{proj::opengl::perspective, view::look_at_mat4},
+    Affine2, Mat4, Vec2, Vec3, Vec4
 };
 use glow::HasContext;
 use glow::NativeBuffer;
@@ -34,12 +34,12 @@ use smithay::{
             glow::{GlowFrame, GlowRenderer},
             utils::CommitCounter,
         },
-    }, desktop::Window, output::{self, Output}, utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+    }, desktop::Window, output::Output, utils::{Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
 };
 use bytemuck;
 use tracing::warn;
 
-use crate::{state::OutputKey, window_store::{WindowStore, WindowModel, ShapeType}};
+use crate::{window_store::{WindowStore, WindowModel, ShapeType}, output_store::OutputStore};
 
 const VERTEX_SHADER: &str = r#"#version 100
 attribute vec3 a_pos;
@@ -63,42 +63,9 @@ void main() {
 }
 "#;
 
-/// Initial vertical field of view of a new output camera (see `Camera::new_for_output`).
-const FOV_Y: f32 = std::f32::consts::FRAC_PI_3;
-
 /// Moves the centered unit quad so its top-left corner is at the origin, i.e. it spans
 /// [0, 1] in x and [-1, 0] for y. Model matrices then place a window by its top-left corner.
 const QUAD_ANCHOR: Mat4 = Mat4::from_cols(Vec4::X, Vec4::Y, Vec4::Z, Vec4::new(0.5, -0.5, 0.0, 1.0));
-
-/// A perspective camera to view the scene: its pose (as a view matrix) plus a fixed 
-/// "focal length".  In this context "focal length" means the distance at which one 
-/// world unit maps to one logical pixel on the output.
-#[derive(Debug, Clone, Copy)]
-pub struct Camera {
-    pub view: Mat4,
-    /// Focal length in logical pixels: at distance `focal_length` along the view axis, one world
-    /// unit maps to one logical pixel.
-    pub focal_length: f32,
-}
-
-impl Camera {
-    /// Looks at the world origin from the distance at which an output of `size` is exactly
-    /// filled by an output-sized rectangle at z = 0 (i.e. 1 world unit = 1 logical pixel).
-    // TODO: per-output camera placement once outputs have real 3D poses.
-    pub fn new_for_output(size: Size<i32, Logical>) -> Self {
-        let focal_length = (size.h as f32 / 2.0) / (FOV_Y / 2.0).tan();
-        // The viewer is on the +z side of the screen, looking toward -z.
-        let view = look_at_mat4(Vec3::new(0.0, 0.0, focal_length), Vec3::ZERO, Vec3::Y);
-        Self { view, focal_length }
-    }
-
-    /// The projection for an output of the given logical size.
-    pub fn projection(&self, size: Size<i32, Logical>) -> Mat4 {
-        let (w, h) = (size.w as f32, size.h as f32);
-        let fov_y = 2.0 * (h / (2.0 * self.focal_length)).atan();
-        perspective(fov_y, w / h, self.focal_length / 100.0, self.focal_length * 100.0)
-    }
-}
 
 /// GPU cache for drawing the scene: per-window textures and the GL objects for the quad
 /// pass. Everything in here belongs to one renderer, so it lives next to that renderer in
@@ -145,12 +112,12 @@ impl SceneRenderer {
     pub fn prepare<'a>(
         &mut self,
         renderer: &mut GlowRenderer,
+        output_store: &OutputStore,
         window_store: &WindowStore,
         output: &Output,
-        output_cameras: &mut HashMap<OutputKey, Camera>,
     ) -> Option<SceneElement> {
         let scale = Scale::from(output.current_scale().fractional_scale());
-        let output_geo = window_store.output_geometry(output)?;
+        let output_geo = output_store.output_geometry(output)?;
 
         self.window_textures.retain(|window, _| window_store.windows().any(|w| w == window));
 
@@ -171,10 +138,7 @@ impl SceneRenderer {
             draw_windows.push(DrawWindow { texture, model: window_entry.model });
         }
 
-        let camera = output_cameras
-            .entry(OutputKey::from(output))
-            .or_insert_with(|| Camera::new_for_output(output_geo.size));
-        let view_proj = camera.projection(output_geo.size) * camera.view;
+        let view_proj = output_store.output_entry(output)?.camera.get_viewproj();
 
         self.commit.increment();
         Some(SceneElement {
@@ -436,8 +400,8 @@ impl RenderElement<GlowRenderer> for SceneElement {
 #[repr(C)]
 #[derive(Debug, Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct SceneVertex {
-    pos: Vec3,
-    st: Vec2,
+    pub pos: Vec3,
+    pub st: Vec2,
 }
 
 impl SceneVertex {

@@ -7,14 +7,12 @@
 
 use smithay::{
     desktop::{Window, WindowSurfaceType}, 
-    output::Output, 
     reexports::wayland_server::protocol::wl_surface::WlSurface, 
     utils::{IsAlive, Logical, Point, Rectangle},
 };
-use std::collections::HashMap;
 use glam::{Mat4, Vec2,Vec3};
 
-use crate::{state::OutputKey, scene_renderer::{SceneVertex, Camera}};
+use crate::{scene_renderer::SceneVertex, output_store::Camera};
 
 #[derive(Clone, Debug)]
 pub struct WindowEntry {
@@ -31,7 +29,6 @@ impl IsAlive for WindowEntry{
 
 pub struct WindowStore {
     window_vec: Vec<WindowEntry>,
-    output_vec: Vec<Output>,
 }
 
 impl Default for WindowStore {
@@ -42,7 +39,7 @@ impl Default for WindowStore {
 
 impl WindowStore {
     pub fn new() -> Self {
-        Self { window_vec: Vec::new(), output_vec: Vec::new() }
+        Self { window_vec: Vec::new() }
     }
 
     // --- Windows ---
@@ -86,59 +83,13 @@ impl WindowStore {
             w.set_activated(Some(w) == window);
         }
     }
+
+    // Not currently needed but might be later
+    // fn get_entry(&self, window: &Window) -> Option<&WindowEntry> {
+    //     self.window_vec.iter().find(|e| &e.window == window)
+    // }
 }
 
-impl WindowStore {
-    // --- Outputs ---
-    // Note the location/geometry of outputs is to be interpreted as *pointer space* geometry 
-    // (logical pixels in smithay's language), since
-    // the "plane"/desktop idiom does not aplly to a 3d renderer.  That is, each output is put in a
-    // location that purely cooresponds to how the pointer should move between the outputs, rather
-    // than having any connection to where the windows are.
-
-    /// Adds an output at the given location on the 2D pointer-space plane, or update the location if it already exists.
-    pub fn add_output_at(&mut self, output: &Output, _location: impl Into<Point<i32, Logical>>) {
-
-        self.output_vec.push(output.clone());
-        // TODO: store the location as well - for now we implicitly assume they're all at (0,0)
-    }
-
-    pub fn remove_output(&mut self, output: &Output){
-        self.output_vec.retain(|o| o != output);
-    }
-
-    pub fn outputs(&self) -> impl Iterator<Item = &Output> {
-        self.output_vec.iter()
-    }
-
-    /// The output's rectangle on the 2D plane, in logical pixels.
-    pub fn output_geometry(&self, output: &Output) -> Option<Rectangle<i32, Logical>> {
-        if self.output_vec.contains(output) {
-            let location: Point<i32, Logical> = Point::from((0, 0)); // TODO: update with location info
-            match output.current_mode() {
-                Some(mode) =>  {
-                    Some(Rectangle::new(
-                        location,
-                        output.current_transform()
-                            .transform_size(mode.size)
-                            .to_f64()
-                            .to_logical(output.current_scale().fractional_scale())
-                            .to_i32_ceil(),
-                    ))
-                },
-                None => None,
-            }
-        } else {
-            None
-        }
-    }
-
-    /// The outputs a window is currently shown on (as of the last [`Self::refresh`]).
-    pub fn outputs_for_window(&self, _window: &Window) -> Vec<Output> {
-        // TODO: make this smarter and not just assume every window is in every output
-        self.output_vec.clone()
-    }
-}
 
 impl WindowStore {
     // --- Maintenance ---
@@ -149,96 +100,7 @@ impl WindowStore {
     pub fn refresh(&mut self) {
         self.window_vec.retain(|e| e.alive());
 
-        // TODO: call Window.output_enter and Window.output_leave on relevant outputs or maybe just Output.enter(&surface)/Output.leave(&surface)
-
-        for output in self.outputs() {
-            output.cleanup();
-        }
-    }
-}
-
-
-impl WindowStore {
-    // --- Temporary 2D-plane shim (to be replaced by 3D placement / ray casting) ---
-    // For now every window is treated as a flat quad of its geometry size (in logical pixels),
-    // centered on the 2D plane at the x/y translation of its pose (so an identity pose means
-    // centered on (0,0)). The plane is y-down while the world is y-up, so a world center
-    // (x, y, _) is the plane point (x, -y). Rotation, scale and z of the pose are ignored.
-    //
-    // The plane is *not* pointer space: plane (0,0) is where the camera looks, i.e. the
-    // center of the output, while pointer space has the output's top-left at (0,0).
-    // `window_under_2d`/`surface_under_2d` take and return pointer-space coordinates.
-
-    /// Offset such that `plane = pointer - offset`: the center of the output in pointer space.
-    // TODO: per-output once outputs have their own locations/cameras; for now the first output.
-    pub fn pointer_to_plane_offset(&self) -> Point<i32, Logical> {
-        self.outputs()
-            .next()
-            .and_then(|o| self.output_geometry(o))
-            .map(|g| g.loc + Point::from((g.size.w / 2, g.size.h / 2)))
-            .unwrap_or_default()
-    }
-
-    fn entry(&self, window: &Window) -> Option<&WindowEntry> {
-        self.window_vec.iter().find(|e| &e.window == window)
-    }
-
-    /// The plane location of the entry's geometry origin (see [`Self::plane_location`]).
-    fn entry_plane_location(entry: &WindowEntry) -> Point<i32, Logical> {
-        let t = entry.model.model_matrix.w_axis;
-        let size = entry.window.geometry().size;
-        Point::from((
-            t.x.round() as i32 - size.w / 2,
-            (-t.y).round() as i32 - size.h / 2,
-        ))
-    }
-
-    /// Location of the window's geometry origin (i.e. excluding client-side decorations
-    /// like shadows) on the 2D plane.
-    pub fn plane_location(&self, window: &Window) -> Option<Point<i32, Logical>> {
-        self.entry(window).map(Self::entry_plane_location)
-    }
-
-    /// The window's geometry, positioned on the 2D plane.
-    pub fn plane_geometry(&self, window: &Window) -> Option<Rectangle<i32, Logical>> {
-        self.entry(window)
-            .map(|e| Rectangle::new(Self::entry_plane_location(e), e.window.geometry().size))
-    }
-
-    /// Moves a window on the 2D plane. Does not change stacking or activation.
-    ///
-    /// Currently a no-op: windows stay where their pose puts them.
-    // TODO: move windows in 3D instead.
-    pub fn set_plane_location(&mut self, _window: &Window, _location: impl Into<Point<i32, Logical>>) {}
-
-    /// All windows in stacking order (back to front) together with their 2D plane location.
-    pub fn placed_windows(&self) -> impl Iterator<Item = (&Window, Point<i32, Logical>)> {
-        self.window_vec
-            .iter()
-            .map(|e| (&e.window, Self::entry_plane_location(e)))
-    }
-
-    /// The topmost window whose input region contains the pointer-space point `pos`, together
-    /// with the pointer-space location of the window's surface origin (not its geometry origin).
-    pub fn window_under_2d(&self, pos: Point<f64, Logical>) -> Option<(&Window, Point<i32, Logical>)> {
-        let offset = self.pointer_to_plane_offset();
-        let plane_pos = pos - offset.to_f64();
-        self.window_vec.iter().rev().find_map(|e| {
-            let surface_origin = Self::entry_plane_location(e) - e.window.geometry().loc;
-            e.window
-                .surface_under(plane_pos - surface_origin.to_f64(), WindowSurfaceType::ALL)
-                .map(|_| (&e.window, surface_origin + offset))
-        })
-    }
-
-    /// The surface under the pointer-space point `pos`, together with that surface's origin
-    /// in pointer space.
-    pub fn surface_under_2d(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        self.window_under_2d(pos).and_then(|(window, location)| {
-            window
-                .surface_under(pos - location.to_f64(), WindowSurfaceType::ALL)
-                .map(|(s, p)| (s, (p + location).to_f64()))
-        })
+        // TODO: call Window.output_enter and Window.output_leave on relevant outputs or maybe just Output.enter(&surface)/Output.leave(&surface) or maybe in output_store
     }
 }
 
@@ -246,40 +108,99 @@ impl WindowStore {
     // --- Locating ---
     // Window location, orientation, and hit testing
 
-    /// Casts a ray from a pixel location in NDC and returns the window it hits and where
-    /// it hits in texture coordinates.
-    pub fn cast_ray_to_window(&self, 
-                              pxpoint: Point<f64, Logical>, 
-                              output_cameras: &HashMap<OutputKey, Camera>,
-                              window_model: &WindowModel) -> Option<(&Window)> {
-        // we find the first output that contains the point because there really should be only one.
-        let pxpoint_i32 = pxpoint.to_i32_round();
-        let output = self.output_vec.iter().find(|o| { 
-            match self.output_geometry(o) {
-                Some(g) => g.contains(pxpoint_i32),
-                None => false,
+    /// The closest window whose input region contains the pointer-space point `pos`, together
+    /// with the coordinates of the intersection point in local window pixel space. 
+    /// None if there's no window under the pointer.
+    pub fn cast_ray_to_first_window(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(&Window, Point<f64, Logical>)> {
+        let mut closest_t = f32::INFINITY;
+        let mut result = None;
+        for we in self.window_entries() {
+            match cast_ray_to_window(pos, camera, output_geo, &we.model) {
+                Some((tex_coords, t)) => {
+                    if t < closest_t {
+                        closest_t = t;
+                        result = Some((&we.window, tex_coords));
+                    }
+                }
+                None => {}
             }
-        })?;
-        let output_geo = self.output_geometry(output)?;
-
-        let camera = output_cameras.get(&OutputKey::from(output))?;
-
-        let vp_mat = camera.projection(output_geo.size) * camera.view;
-        let vp_inv = vp_mat.inverse();
-
-        let output_pxpoint = pxpoint - output_geo.loc.to_f64();
-        let x_ndc = 2.0 * output_pxpoint.x / output_geo.size.to_f64().w - 1.0;
-        let y_ndc = 2.0 * output_pxpoint.y / output_geo.size.to_f64().h - 1.0;
-
-        let ray_near = vp_inv.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, -1.0));
-        let ray_far = vp_inv.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, 1.0));
-        let ray_dir = (ray_far - ray_near).normalize();
-
-
-        //Some(&self.window_vec.first()?.window)
-        None
+        }
+        result.map(|(w, v)| {
+            let bbox = w.bbox_with_popups().to_f64(); // MUST match the convention used in scene_renderer for texture coordinates
+            let pt = Point::new(v.x as f64 * bbox.size.w, 
+                                v.y as f64 * bbox.size.h);
+            (w, pt)
+        })
     }
+    pub fn surface_under(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, window_pos) = self.cast_ray_to_first_window(pos, camera, output_geo)?;
+        let windowloc = window.bbox_with_popups().loc.to_f64();
 
+        let (wlsurface, surfaceloc) = window.surface_under(window_pos, WindowSurfaceType::ALL)?;
+        let surfaceloc = surfaceloc.to_f64();
+        // because later steps need both the surface locatio
+        let totalloc = surfaceloc + windowloc;
+        Some((wlsurface, window_pos - totalloc))        
+    }
+}
+
+/// For a given pixel position in NDC, cast a ray and find where it intersects the window model and 
+/// return the intersection point in *texture* coordinates (i.e. 0-1 spans the window) 
+/// and the normalized distance along the ray ( 0 is near plane and 1 is far plane), 
+/// or None if it doesn't intersect.
+/// Implementation uses the Möller–Trumbore triangle intersection algorithm.
+// (Erik, a real human typed a "ö" due to that being a person's name that I wanted to respect, not an AI)
+fn cast_ray_to_window(pos: Point<f64, Logical>, 
+                      camera: &Camera, 
+                      output_geo: Rectangle<i32, Logical>, 
+                      window_model: &WindowModel) 
+                      -> Option<(Vec2, f32)> {
+    let inv_viewproj = camera.get_inv_viewproj();
+    let output_pxpoint: Point<f64, Logical> = pos - output_geo.loc.to_f64();
+
+    let x_ndc = 2.0 * output_pxpoint.x / output_geo.size.to_f64().w - 1.0;
+    let y_ndc = 2.0 * output_pxpoint.y / output_geo.size.to_f64().h - 1.0;
+    let ray_near = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, -1.0));
+    let ray_far = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, 1.0));
+    let mut ray_dir = ray_far - ray_near;
+    let nearfar_length = ray_dir.length();
+    ray_dir /= nearfar_length; // normalize the ray direction
+
+    let mut point = None;
+    for (v0, v1, v2) in window_model.shape.iter_triangles() {
+
+        let edge1 = v1.pos - v0.pos;
+        let edge2 = v2.pos - v0.pos;
+
+        let rxe2 = ray_dir.cross(edge2);
+        let det = edge1.dot(rxe2);
+
+        // check if the ray is parallel to triangle, in which case we ignore it 
+        if det < f32::EPSILON && det > -f32::EPSILON { continue; }
+
+
+        let inv_det = 1.0 / det; // for speed because division is slower than multiplication
+
+        let s = ray_near - v0.pos;
+        let u = s.dot(rxe2) * inv_det;
+        if u < 0.0 || u > 1.0 { continue; }  // off plane in e2 direction
+
+        let sxe1 = s.cross(edge1);
+        let v = ray_dir.dot(sxe1) * inv_det;
+        if v < 0.0 || (u + v) > 1.0 { continue; } // off plane in e1 direction
+
+        // now it should be on the triangle, so we can find the intersection point
+        let ti = edge2.dot(sxe1) * inv_det;
+
+        //only accept intersections that are between the near (t=0) and far planes
+        if ti > f32::EPSILON && ti <= nearfar_length {
+            let stcoo = v0.st + (v1.st - v0.st)*u + (v2.st - v0.st)*v;
+            //let point3d = ray_near + ray_dir * ti;
+            point = Some((stcoo, ti/nearfar_length));
+            break; // we found an intersection, no need to check other triangles
+        }
+    } 
+    point
 }
 
 /// Where a window is in the world and what shape it is drawn as: pure scene geometry, with
@@ -325,6 +246,20 @@ impl ShapeType {
                 SceneVertex::new(Vec3::new( 0.5, -0.5, 0.0), Vec2::new(1.0, 1.0)),
             ],
         }
+    }
+
+    pub fn iter_triangles(&self) -> 
+        impl DoubleEndedIterator<Item = (SceneVertex, SceneVertex, SceneVertex)> + 
+             ExactSizeIterator {
+        let verts = self.get_vertices();
+        let iter = (0..(verts.len()-2)).map(move |i|
+            if i % 2 == 0 {
+                (verts[i], verts[i+1], verts[i+2])
+            } else {
+                (verts[i+1], verts[i], verts[i+2])
+            }
+        );
+        iter
     }
     // GL-specific helpers are in scene_renderer.rs
 }
