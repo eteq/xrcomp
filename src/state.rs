@@ -208,8 +208,10 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         let bbox = self.output_store.output_bbox().unwrap();
         let x_min = bbox.loc.x as f64;
         let y_min = bbox.loc.y as f64;
-        let x_max = (bbox.loc.x + bbox.size.w) as f64;
-        let y_max = (bbox.loc.y + bbox.size.h) as f64;
+        // The far edges are exclusive (see `OutputStore::output_at_position`), so stop at the last
+        // pixel. The `max` is because `clamp` panics if an empty output makes max < min.
+        let x_max = ((bbox.loc.x + bbox.size.w - 1) as f64).max(x_min);
+        let y_max = ((bbox.loc.y + bbox.size.h - 1) as f64).max(y_min);
 
         let x = pos.x.clamp(x_min, x_max);
         let y = pos.y.clamp(y_min, y_max);
