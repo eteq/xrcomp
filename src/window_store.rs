@@ -132,15 +132,24 @@ impl WindowStore {
             (w, pt)
         })
     }
+
+    /// The surface under the pointer-space point `pos`, together with the surface's origin in
+    /// pointer space, as expected by `PointerHandle::motion`.
+    ///
+    /// Windows can be arbitrarily transformed, so the origin is only valid for this exact `pos`:
+    /// it must be paired with an event at the same location.
     pub fn surface_under(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (window, window_pos) = self.cast_ray_to_first_window(pos, camera, output_geo)?;
-        let windowloc = window.bbox_with_popups().loc.to_f64();
+        let (window, window_tl_corner) = self.cast_ray_to_first_window(pos, camera, output_geo)?;
+        // The ray cast is relative to the bbox's top-left, but `Window::surface_under` works
+        // relative to the root surface's (0, 0).
+        let window_pos = window_tl_corner + window.bbox_with_popups().loc.to_f64();
 
         let (wlsurface, surfaceloc) = window.surface_under(window_pos, WindowSurfaceType::ALL)?;
-        let surfaceloc = surfaceloc.to_f64();
-        // because later steps need both the surface locatio
-        let totalloc = surfaceloc + windowloc;
-        Some((wlsurface, window_pos - totalloc))        
+        let surface_local = window_pos - surfaceloc.to_f64();
+
+        // Smithay sends clients `event.location - origin`, so return the origin that makes that
+        // come out to `surface_local`.
+        Some((wlsurface, pos - surface_local))
     }
 }
 
