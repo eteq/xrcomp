@@ -115,7 +115,7 @@ impl WindowStore {
         let mut closest_t = f32::INFINITY;
         let mut result = None;
         for we in self.window_entries() {
-            match cast_ray_to_window(pos, camera, output_geo, &we.model) {
+            match cast_ray_to_window(pos, camera, output_geo, we) {
                 Some((tex_coords, t)) => {
                     // `<=` because entries are back to front, so on a tie the later one is drawn on top
                     if t <= closest_t {
@@ -169,7 +169,7 @@ impl WindowStore {
 fn cast_ray_to_window(pos: Point<f64, Logical>, 
                       camera: &Camera, 
                       output_geo: Rectangle<i32, Logical>, 
-                      window_model: &WindowModel) 
+                      window_entry: &WindowEntry) 
                       -> Option<(Vec2, f32)> {
     let inv_viewproj = camera.get_inv_viewproj();
     let output_pxpoint: Point<f64, Logical> = pos - output_geo.loc.to_f64();
@@ -183,11 +183,13 @@ fn cast_ray_to_window(pos: Point<f64, Logical>,
     let nearfar_length = ray_dir.length();
     ray_dir /= nearfar_length; // normalize the ray direction
 
-    let mut point = None;
-    for (v0, v1, v2) in window_model.shape.iter_triangles() {
+    let world_matrix = window_entry.model.world_matrix(&window_entry.window);
 
-        let edge1 = v1.pos - v0.pos;
-        let edge2 = v2.pos - v0.pos;
+    let mut point = None;
+    for (v0, v1, v2) in window_entry.model.shape.iter_triangles() {
+        let p0 = world_matrix.transform_point3(v0.pos);
+        let edge1 = world_matrix.transform_point3(v1.pos) - p0;
+        let edge2 = world_matrix.transform_point3(v2.pos) - p0;
 
         let rxe2 = ray_dir.cross(edge2);
         let det = edge1.dot(rxe2);
@@ -198,7 +200,7 @@ fn cast_ray_to_window(pos: Point<f64, Logical>,
 
         let inv_det = 1.0 / det; // for speed because division is slower than multiplication
 
-        let s = ray_near - v0.pos;
+        let s = ray_near - p0;
         let u = s.dot(rxe2) * inv_det;
         if u < 0.0 || u > 1.0 { continue; }  // off plane in e2 direction
 
@@ -224,9 +226,28 @@ fn cast_ray_to_window(pos: Point<f64, Logical>,
 /// no GPU resources, so it can be shared with hit testing (see `WindowStore`).
 #[derive(Debug, Clone, Copy)]
 pub struct WindowModel {
-    /// Places the unit shape (anchored by `QUAD_ANCHOR`) in world space.
+    /// Places the window in world space, with the center of its geometry (i.e. excluding
+    /// shadows and popups) at the origin. Does not include the window's size, see `world_matrix`.
     pub model_matrix: Mat4,
     pub shape: ShapeType,
+}
+
+impl WindowModel {
+    /// Takes the unit shape to world space, where 1 world unit is 1 logical pixel. Used for both
+    /// drawing and hit testing, so that they always agree.
+    ///
+    /// The shape is scaled to cover the window's whole bbox, but positioned relative to the center
+    /// of the window's geometry so that the window doesn't move when e.g. a popup grows the bbox.
+    pub fn world_matrix(&self, window: &Window) -> Mat4 {
+        let bbox = window.bbox_with_popups().to_f64();
+        let geo = window.geometry().to_f64();
+        let dx = (bbox.loc.x + bbox.size.w / 2.0) - (geo.loc.x + geo.size.w / 2.0);
+        let dy = (bbox.loc.y + bbox.size.h / 2.0) - (geo.loc.y + geo.size.h / 2.0);
+
+        self.model_matrix
+            * Mat4::from_translation(Vec3::new(dx as f32, -dy as f32, 0.0)) // surface y is down, world y is up
+            * Mat4::from_scale(Vec3::new(bbox.size.w as f32, bbox.size.h as f32, 1.0))
+    }
 }
 
 impl Default for WindowModel {

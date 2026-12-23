@@ -39,7 +39,7 @@ use smithay::{
 use bytemuck;
 use tracing::warn;
 
-use crate::{window_store::{WindowStore, WindowModel, ShapeType}, output_store::OutputStore};
+use crate::{window_store::{WindowStore, ShapeType}, output_store::OutputStore};
 
 const VERTEX_SHADER: &str = r#"#version 100
 attribute vec3 a_pos;
@@ -132,7 +132,11 @@ impl SceneRenderer {
                 }
             };
 
-            draw_windows.push(DrawWindow { texture, model: window_entry.model });
+            draw_windows.push(DrawWindow {
+                texture,
+                shape: window_entry.model.shape,
+                world_model_matrix: window_entry.model.world_matrix(window),
+            });
         }
 
         let view_proj = output_store.output_entry(output)?.camera.get_viewproj();
@@ -313,8 +317,8 @@ impl SceneGl {
             gl.active_texture(glow::TEXTURE0);
             gl.uniform_1_i32(Some(&self.u_tex), 0);
 
-            for DrawWindow { texture, model } in windows {
-                let (vbo, nverts) = self.vbos[&model.shape];
+            for DrawWindow { texture, shape, world_model_matrix } in windows {
+                let (vbo, nverts) = self.vbos[shape];
                 gl.bind_buffer(glow::ARRAY_BUFFER, Some(vbo));
                 SceneVertex::setup_attribs(gl, self.a_pos, self.a_tex, self.reset_divisor);
                 let Some(tex_id) = NonZeroU32::new(texture.tex_id()) else {
@@ -322,7 +326,7 @@ impl SceneGl {
                 };
                 gl.bind_texture(glow::TEXTURE_2D, Some(glow::NativeTexture(tex_id)));
 
-                let mvp = view_proj * model.model_matrix;
+                let mvp = view_proj * *world_model_matrix;
                 gl.uniform_matrix_4_f32_slice(Some(&self.u_mvp), false, &mvp.to_cols_array());
 
                 gl.draw_arrays(SceneVertex::DRAW_MODE, 0, nverts);
@@ -440,7 +444,9 @@ impl SceneVertex {
 #[derive(Debug, Clone)]
 struct DrawWindow {
     texture: GlesTexture,
-    model: WindowModel,
+    shape: ShapeType,
+    /// Takes the unit shape to world space, see `WindowModel::world_model_matrix`.
+    world_model_matrix: Mat4,
 }
 
 // These helpers serve two purposes: 1) defaulting to opengl conventions, 2) interface these functions that are new in glam 0.34 to smithay's required glam
