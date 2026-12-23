@@ -88,6 +88,9 @@ impl OutputStore {
             }
         }
 
+        // Advertize the location to clients too, so it matches the pointer space
+        oe.output.change_current_state(None, None, None, Some(location));
+
         self.output_vec.push(oe);
     }
 
@@ -96,6 +99,7 @@ impl OutputStore {
         let oe = self.output_vec.iter_mut().find(|e| &e.output == output)
             .ok_or(OutputError::NotFound)?;
         oe.location = location.into();
+        oe.output.change_current_state(None, None, None, Some(oe.location));
         Ok(())
     }
 
