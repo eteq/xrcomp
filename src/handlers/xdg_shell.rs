@@ -20,6 +20,7 @@ use smithay::{
         },
     },
 };
+use glam::{Mat4, Vec3};
 
 use crate::{
     //grabs::{MoveSurfaceGrab, ResizeSurfaceGrab}, // TODO: reenable - see main.rs
@@ -34,7 +35,8 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
 
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         let window = Window::new_wayland_window(surface);
-        self.window_store.add_window(window, None);
+        let pose = Mat4::from_translation(Vec3::new(0.0, 0.0, -self.config.focal_length_pixels));
+        self.window_store.add_window(window, pose);
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {

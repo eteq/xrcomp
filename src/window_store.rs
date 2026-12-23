@@ -46,12 +46,9 @@ impl WindowStore {
 
     /// Adds a window on top of the stack, setting the location/orientation if one is given or using a default if not.
     /// Does not change which window is activated.
-    pub fn add_window(&mut self, window: Window, pose: Option<Mat4>) {
-        let model = match pose {
-            Some(p) => WindowModel { model_matrix: p, shape: WindowModel::default().shape },
-            None => WindowModel::default(),
-        };
-        self.window_vec.push(WindowEntry { window, model });
+    pub fn add_window(&mut self, window: Window, pose: Mat4) {
+        let model = WindowModel { model_matrix: pose, shape: WindowModel::default().shape };
+        self.window_vec.push(WindowEntry { window,  model });
     }
 
     /// Removes a window if it is present, does nothing if it is not
