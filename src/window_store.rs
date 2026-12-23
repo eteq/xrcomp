@@ -114,8 +114,9 @@ impl WindowStore {
         for we in self.window_entries() {
             match cast_ray_to_window(pos, camera, output_geo, we) {
                 Some((tex_coords, t)) => {
-                    // `<=` because entries are back to front, so on a tie the later one is drawn on top
-                    if t <= closest_t {
+                    // Entries are back to front, so on a tie the later one is drawn on top and wins.
+                    // The tolerance is because coplanar windows don't give exactly equal t in f32.
+                    if t <= closest_t * (1.0 + 1e-5) {
                         closest_t = t;
                         result = Some((&we.window, tex_coords));
                     }
