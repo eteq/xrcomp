@@ -117,13 +117,20 @@ impl WindowStore {
         for we in self.window_entries() {
             match cast_ray_to_window(pos, camera, output_geo, &we.model) {
                 Some((tex_coords, t)) => {
-                    if t < closest_t {
+                    // `<=` because entries are back to front, so on a tie the later one is drawn on top
+                    if t <= closest_t {
                         closest_t = t;
                         result = Some((&we.window, tex_coords));
                     }
                 }
                 None => {}
             }
+
+            // TODO: fix the following problem: 
+            // input regions aren't actually checked here, so the closest quad wins even where it
+            // accepts no input (e.g. client-side shadows, or empty bbox space around a popup). Then
+            // `surface_under` gives None instead of trying the window behind, and clicks activate the
+            // wrong window (see PointerButton in input.rs). 
         }
         result.map(|(w, v)| {
             let bbox = w.bbox_with_popups().to_f64(); // MUST match the convention used in scene_renderer for texture coordinates
@@ -168,7 +175,8 @@ fn cast_ray_to_window(pos: Point<f64, Logical>,
     let output_pxpoint: Point<f64, Logical> = pos - output_geo.loc.to_f64();
 
     let x_ndc = 2.0 * output_pxpoint.x / output_geo.size.to_f64().w - 1.0;
-    let y_ndc = 2.0 * output_pxpoint.y / output_geo.size.to_f64().h - 1.0;
+    // pointer space is y-down but NDC is y-up
+    let y_ndc = 1.0 - 2.0 * output_pxpoint.y / output_geo.size.to_f64().h;
     let ray_near = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, -1.0));
     let ray_far = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, 1.0));
     let mut ray_dir = ray_far - ray_near;
