@@ -156,6 +156,7 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
                 }
                 output_clone.change_current_state(Some(mode), None, None, None);
                 output_clone.set_preferred(mode);
+                state.output_store.update_camera_proj(&output_clone);
             }
             X11Event::PresentCompleted { .. } | X11Event::Refresh { .. } => {}
             X11Event::Input { event, .. } => state.process_input_event(event),

@@ -99,6 +99,17 @@ impl OutputStore {
         Ok(())
     }
 
+    /// Updates the output's camera projection to match its current size, keeping the view as is.
+    ///
+    /// Must be called whenever the output's mode, scale, or transform changes.
+    pub fn update_camera_proj(&mut self, output: &Output) {
+        let Some(oe) = self.output_entry_mut(output) else { return };
+        let Some(geo) = oe.output_geometry() else { return };
+        // e.g. a minimized host window, which would give a degenerate projection
+        if geo.size.is_empty() { return; }
+        oe.camera.update_proj(geo.size);
+    }
+
     pub fn remove_output(&mut self, output: &Output) {
         self.output_vec.retain(|o| o.output != *output);
     }

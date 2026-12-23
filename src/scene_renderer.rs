@@ -12,7 +12,7 @@
 //! The coordinate convention is that world units are logical pixels. The focal plane
 //! for a given output is set by that output's physical size scaled by the configuration item
 //! for the `focal_plength_pixel`.  Windows appear at the focal plane for
-//! the output they start on, but can be moved in 3D space thereafter. (TODO: actually make this true)
+//! the output they start on, but can be moved in 3D space thereafter. 
 
 use std::{collections::HashMap, num::NonZeroU32, mem::offset_of, rc::Rc};
 

@@ -151,6 +151,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
                 }
                 output_clone.change_current_state(Some(mode), None, None, None);
                 output_clone.set_preferred(mode);
+                state.output_store.update_camera_proj(&output_clone);
             }
             WinitEvent::Input(event) => state.process_input_event(event),
             WinitEvent::Redraw | WinitEvent::Focus(_) => {}
