@@ -384,7 +384,16 @@ impl State<UdevData> {
         };
         let output = surface.output.clone();
         let scale = output_scale(&output);
-        let cursor_pos = self.pointer().current_location().to_physical(scale).to_i32_round();
+        // The pointer lives in the pointer space shared by all outputs, but elements are drawn
+        // relative to this output's top-left.
+        let output_loc = self
+            .output_store
+            .output_geometry(&output)
+            .map(|geo| geo.loc)
+            .unwrap_or_default();
+        let cursor_pos = (self.pointer().current_location() - output_loc.to_f64())
+            .to_physical(scale)
+            .to_i32_round();
         let cursor_element = self
             .cursor
             .build_render_element(cursor_pos, scale);
