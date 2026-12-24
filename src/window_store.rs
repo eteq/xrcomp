@@ -81,10 +81,9 @@ impl WindowStore {
         }
     }
 
-    // Not currently needed but might be later
-    // fn get_entry(&self, window: &Window) -> Option<&WindowEntry> {
-    //     self.window_vec.iter().find(|e| &e.window == window)
-    // }
+    pub fn get_entry(&self, window: &Window) -> Option<&WindowEntry> {
+        self.window_vec.iter().find(|e| &e.window == window)
+    }
 }
 
 

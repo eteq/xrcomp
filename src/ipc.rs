@@ -26,6 +26,8 @@ pub enum Command {
     GetCameraInfo,
     /// Get window information
     GetWindowsInfo,
+    /// Get output information
+    GetOutputInfo,
 }
 
 

@@ -187,13 +187,15 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
                 result = Some(format!("Failed to get camera information"));
                 if let Some(fop) = state.get_focused_output() {
                     if let Some(oe) = state.output_store.output_entry(&fop) {
-                        oe.camera;
                         success = true;
                         let vinfo = format!("Focused output camera location: {:?}", oe.camera.get_location());
                         let oinfo = format!("Focused output camera orientation: {:?}", oe.camera.get_orientation());
                         let vpinfo = format!("Focused output camera vp mat: {:?}", oe.camera.get_viewproj());
-                        result = Some(format!("{}\n{}\n{}", vinfo, oinfo, vpinfo));
+                        let vpinfosrt = format!("Focused output camera vp (scale,rot,trans)={:?}", oe.camera.get_viewproj().to_scale_rotation_translation());
+                        result = Some(format!("{}\n{}\n{}\n{}\n", vinfo, oinfo, vpinfo, vpinfosrt));
                     }
+                } else {
+                    result = Some(format!("Failed to get camera information because there is no focused output"));
                 }
             }
             Command::GetWindowsInfo => {
@@ -218,6 +220,13 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
                     //     infostring.push_str(&format!("X11 window.  title: {:?}, class: {:?}\n", x11.title(), x11.class()));
                     // };
 
+                    if let Some(we) = state.window_store.get_entry(window) {
+                        let model = &we.model;
+                        let world_model = model.world_matrix(&we.window);
+                        
+                        infostring.push_str(&format!("Window model info: {:?}  World model matrix (scale,rot,trans)={:?}\n", model, world_model.to_scale_rotation_translation()));
+                    }
+
                     infostring.push_str("\n");
                 }
                 // Remove the last two newline characters or no-op if empty
@@ -226,6 +235,33 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
 
                 success = true;
                 result = Some(infostring);
+            }
+
+            Command::GetOutputInfo => {
+                info!("IPC command: GetOutputInfo");
+
+                result = Some(format!("Failed to get output information"));
+                let mut infostring = String::new();
+                let focout = state.get_focused_output();
+                for (index, output) in state.output_store.outputs().enumerate() {
+                    infostring.push_str(&format!("Ouput {:?}", index));
+                    match focout {
+                        Some(ref o) if o == output => infostring.push_str(" (focused):\n"),
+                        _ => infostring.push_str(":\n"),
+                    }
+                    if let Some(oe) = state.output_store.output_entry(&output) {
+                        infostring.push_str(&format!("Output entry: {:?}\n", oe));
+                        success = true;
+                    }
+                    infostring.push_str("\n\n");
+                }
+                // Remove the last two newline characters or no-op if empty
+                infostring.pop(); 
+                infostring.pop();
+
+                if success {
+                    result = Some(infostring);
+                }
             }
         };        
 
