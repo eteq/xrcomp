@@ -25,7 +25,6 @@ use glam::{Mat4, Vec3};
 use crate::{
     //grabs::{MoveSurfaceGrab, ResizeSurfaceGrab}, // TODO: reenable - see main.rs
     state::{Backend, State},
-    window_store::WindowStore,
 };
 
 impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
