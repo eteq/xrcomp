@@ -52,12 +52,6 @@ pub(crate) fn init_ipc_listener<B: Backend + 'static>(loop_handle: &LoopHandle<'
 fn add_ipc_client<B: Backend + 'static>(state: &mut State<B>, stream: UdsStream) {
     info!("Client attempting to connect to IPC socket");
 
-    // TODO: FIX BUG: if a client disconnects without sending a complete command, this busy-loops.
-    // `read_to_end` returning Ok means EOF, but it's treated the same as WouldBlock below, so the
-    // incomplete message yields PostAction::Continue. A closed socket is always readable and the
-    // source is Mode::Level, so the callback then re-fires forever (and the fd leaks).
-    // get_first_free_default_socket_name() triggers this, as it connects and immediately drops.
-    // Fix: track whether EOF was hit, and only Continue on an incomplete message if it wasn't.
     let mut read_buffer = Vec::new();
     let _ = state.loop_handle.insert_source(
         Generic::new(stream, Interest::READ, Mode::Level),
@@ -66,14 +60,15 @@ fn add_ipc_client<B: Backend + 'static>(state: &mut State<B>, stream: UdsStream)
             // implemented for &UdsStream, so read/write through a shared reference.
             let mut stream: &UdsStream = stream;
 
-            match stream.read_to_end(&mut read_buffer) {
-                Ok(_) => {},
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {},
+            // Ok means EOF: the client is done sending, so no more data will ever arrive.
+            let eof = match stream.read_to_end(&mut read_buffer) {
+                Ok(_) => true,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
                 Err(e) => {
                     warn!("IPC read failed: {e}");
                     return Ok(PostAction::Remove);
                 }
-            }
+            };
 
             match process_message(&read_buffer, &mut state) {
                 Ok(response) => {
@@ -82,7 +77,15 @@ fn add_ipc_client<B: Backend + 'static>(state: &mut State<B>, stream: UdsStream)
                         Err(e) =>  warn!("IPC response write failed: {e}")
                     }
                 }
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => return Ok(PostAction::Continue),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if !eof {
+                        return Ok(PostAction::Continue); // wait for the rest of the message
+                    }
+                    // Empty connections are expected, from get_first_free_default_socket_name()
+                    if !read_buffer.is_empty() {
+                        warn!("IPC client disconnected before sending a complete command");
+                    }
+                }
                 Err(e) => {
                     warn!("IPC message processing failed: {e}");
                 }
