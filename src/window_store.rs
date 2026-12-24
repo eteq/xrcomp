@@ -238,9 +238,13 @@ impl WindowModel {
     /// of the window's geometry so that the window doesn't move when e.g. a popup grows the bbox.
     pub fn world_matrix(&self, window: &Window) -> Mat4 {
         let bbox = window.bbox_with_popups().to_f64();
-        let geo = window.geometry().to_f64();
-        let dx = (bbox.loc.x + bbox.size.w / 2.0) - (geo.loc.x + geo.size.w / 2.0);
-        let dy = (bbox.loc.y + bbox.size.h / 2.0) - (geo.loc.y + geo.size.h / 2.0);
+        let geo = window.geometry();
+        // Integer division on purpose: keeps the window's edges on whole pixels when its size is
+        // odd, since text gets blurry if they land on half pixels.
+        let center_x = (geo.loc.x + geo.size.w / 2) as f64;
+        let center_y = (geo.loc.y + geo.size.h / 2) as f64;
+        let dx = (bbox.loc.x + bbox.size.w / 2.0) - center_x;
+        let dy = (bbox.loc.y + bbox.size.h / 2.0) - center_y;
 
         self.model_matrix
             * Mat4::from_translation(Vec3::new(dx as f32, -dy as f32, 0.0)) // surface y is down, world y is up
