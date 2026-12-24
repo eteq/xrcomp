@@ -12,8 +12,6 @@ pub enum Command {
     Exit,
     /// Return the socket name of the wayland socket for this xrcomp
     GetWaylandSocket,
-    /// Run the provided command as a child of xrcomp
-    RunClientCommand {cmd: String},
     /// Return the name of the current configuration file
     GetConfigPath,
     /// Save out the current configuration to the standard location

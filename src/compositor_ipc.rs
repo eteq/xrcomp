@@ -124,17 +124,6 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
                 success = true;
                 result = Some(socket_name.to_string_lossy().to_string());
             }
-            Command::RunClientCommand{cmd} => {
-                let spawned = std::process::Command::new(cmd.clone()).spawn();
-                (success, result) = match spawned {
-                    Ok(c) => (true, Some(c.id().to_string())),
-                    Err(e) => {
-                        let errmsg = format!("Failed to run command \"{cmd}\" due to error: {e:?}");
-                        warn!(errmsg);
-                        (false, Some(errmsg.to_string()))
-                    }
-                };
-            }
             Command::GetConfigPath => {
                 info!("IPC command: GetConfigPath");
                 match get_config_path() {
