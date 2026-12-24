@@ -190,9 +190,15 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
             Command::GetWindowsInfo => {
                 info!("IPC command: GetWindowsInfo");
                 let mut infostring = String::new();
+                let focwin = state.get_focused_window();
                 for window in state.window_store.windows() {
                     
-                    infostring.push_str(&format!("Window ID: {:?}\n", window.id()));
+                    infostring.push_str(&format!("Window ID #{:?}", window.id()));
+                    match focwin {
+                        Some(ref w) if w == window => infostring.push_str(" (focused):\n"),
+                        _ => infostring.push_str(":\n"),
+                    }
+                    
                     if let Some(toplevel) = window.toplevel() {
                         with_states(toplevel.wl_surface(), |states| {
                             let role = states
