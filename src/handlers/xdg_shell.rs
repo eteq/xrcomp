@@ -1,5 +1,5 @@
 use smithay::{
-    desktop::{PopupKind, PopupManager, Window, find_popup_root_surface, get_popup_toplevel_coords},
+    desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
     input::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
@@ -143,38 +143,50 @@ fn check_grab<BackendData: Backend + 'static>(
     Some(start_data)
 }
 
-/// Should be called on `WlSurface::commit`
-pub fn handle_commit(popups: &mut PopupManager, window_store: &WindowStore, surface: &WlSurface) {
-    if let Some(window) = window_store.find_toplevel(surface).cloned() {
-        let initial_configure_sent = with_states(surface, |states| {
-            states
-                .data_map
-                .get::<XdgToplevelSurfaceData>()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .initial_configure_sent
-        });
 
-        if !initial_configure_sent {
-            window.toplevel().unwrap().send_configure();
-        }
-    }
-
-    popups.commit(surface);
-    if let Some(popup) = popups.find_popup(surface) {
-        match popup {
-            PopupKind::Xdg(ref xdg) => {
-                if !xdg.is_initial_configure_sent() {
-                    xdg.send_configure().expect("initial configure failed");
-                }
-            }
-            PopupKind::InputMethod(ref _input_method) => {}
-        }
-    }
-}
 
 impl<BackendData: Backend + 'static> State<BackendData> {
+    /// Should be called on `WlSurface::commit`
+    pub fn handle_commit(self: &mut State<BackendData>, surface: &WlSurface) {
+        if let Some(window) = self.window_store.find_toplevel(surface).cloned() {
+            let initial_configure_sent = with_states(surface, |states| {
+                states
+                    .data_map
+                    .get::<XdgToplevelSurfaceData>()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .initial_configure_sent
+            });
+
+            if !initial_configure_sent {
+                let bounds = self.output_store
+                    .outputs_for_window(&window)
+                    .first()
+                    .and_then(|output| self.output_store.output_geometry(output))
+                    .map(|geo| geo.size);
+
+                let toplevel = window.toplevel().unwrap();
+                toplevel.with_pending_state(|state| {
+                    state.bounds = bounds;
+                    
+                });
+                toplevel.send_configure();
+            }
+        }
+
+        self.popups.commit(surface);
+        if let Some(popup) = self.popups.find_popup(surface) {
+            match popup {
+                PopupKind::Xdg(ref xdg) => {
+                    if !xdg.is_initial_configure_sent() {
+                        xdg.send_configure().expect("initial configure failed");
+                    }
+                }
+                PopupKind::InputMethod(ref _input_method) => {}
+            }
+        }
+    }
     fn unconstrain_popup(&self, popup: &PopupSurface) {
         // TODO: reimplement
         // let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {

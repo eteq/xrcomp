@@ -17,8 +17,6 @@ use smithay::{
     },
 };
 
-use super::xdg_shell;
-
 impl<BackendData: Backend + 'static> CompositorHandler for State<BackendData> {
     fn compositor_state(&mut self) -> &mut CompositorState {
         &mut self.compositor_state
@@ -40,7 +38,7 @@ impl<BackendData: Backend + 'static> CompositorHandler for State<BackendData> {
             }
         };
 
-        xdg_shell::handle_commit(&mut self.popups, &self.window_store, surface);
+        self.handle_commit(surface);
         // resize_grab::handle_commit(&mut self.window_store, surface); // TODO: reenable
     }
 }
