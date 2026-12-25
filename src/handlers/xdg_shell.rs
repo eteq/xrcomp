@@ -3,7 +3,6 @@ use smithay::{
         PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window,
         find_popup_root_surface,
     },
-    //desktop::get_popup_toplevel_coords, // for unconstrain_popup
     input::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
@@ -51,7 +50,9 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
     }
 
     fn new_popup(&mut self, surface: PopupSurface, _positioner: PositionerState) {
-        self.unconstrain_popup(&surface);
+        // The popup is deliberately left where the client asked for it, even if that's outside of the
+        // output: the popup should appear in 3d so we let the user figure out how to make it visible for
+        // themselves.
         let _ = self.popups.track_popup(PopupKind::Xdg(surface));
     }
 
@@ -61,7 +62,6 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
             state.geometry = geometry;
             state.positioner = positioner;
         });
-        self.unconstrain_popup(&surface);
         surface.send_repositioned(token);
     }
 
@@ -206,28 +206,5 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                 PopupKind::InputMethod(ref _input_method) => {}
             }
         }
-    }
-    fn unconstrain_popup(&self, _popup: &PopupSurface) {
-        // TODO: reimplement
-        // let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
-        //     return;
-        // };
-        // let Some(window) = self.window_store.find_toplevel(&root) else {
-        //     return;
-        // };
-
-        // let output = self.output_store.outputs().next().unwrap();
-        // // The output's rectangle on the plane (output_geometry is in pointer space).
-        // let mut output_geo = self.output_store.output_geometry(output).unwrap();
-        // output_geo.loc -= self.window_store.pointer_to_plane_offset();
-        // let window_geo = self.window_store.plane_geometry(window).unwrap();
-
-        // let mut target = output_geo;
-        // target.loc -= get_popup_toplevel_coords(&PopupKind::Xdg(popup.clone()));
-        // target.loc -= window_geo.loc;
-
-        // popup.with_pending_state(|state| {
-        //     state.geometry = state.positioner.get_unconstrained_geometry(target);
-        // });
     }
 }
