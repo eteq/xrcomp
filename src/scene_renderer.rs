@@ -115,6 +115,7 @@ impl SceneRenderer {
     ) -> Option<SceneElement> {
         let scale = Scale::from(output.current_scale().fractional_scale());
         let output_geo = output_store.output_geometry(output)?;
+        let camera = output_store.output_entry(output)?.camera;
 
         self.window_textures.retain(|window, _| window_store.windows().any(|w| w == window));
 
@@ -123,6 +124,10 @@ impl SceneRenderer {
             let window = &window_entry.window;
             let bbox = window.bbox_with_popups();
             if bbox.is_empty() { continue; }
+
+            // Don't spend time on the texture of a window that this output can't see
+            let world_model_matrix = window_entry.model.world_matrix(window);
+            if !camera.may_see(&world_model_matrix, window_entry.model.shape) { continue; }
 
             let texture = match self.render_window_texture(renderer, window, bbox, scale) {
                 Ok(texture) => texture,
@@ -135,11 +140,9 @@ impl SceneRenderer {
             draw_windows.push(DrawWindow {
                 texture,
                 shape: window_entry.model.shape,
-                world_model_matrix: window_entry.model.world_matrix(window),
+                world_model_matrix,
             });
         }
-
-        let view_proj = output_store.output_entry(output)?.camera.get_viewproj();
 
         self.commit.increment();
         Some(SceneElement {
@@ -147,7 +150,7 @@ impl SceneRenderer {
             commit: self.commit,
             size: output_geo.size.to_physical_precise_round(scale),
             scenegl: Rc::clone(&self.scenegl),
-            view_proj,
+            view_proj: camera.get_viewproj(),
             draw_windows,
         })
     }
