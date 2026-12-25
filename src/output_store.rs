@@ -160,31 +160,23 @@ impl OutputStore {
     }
 
     pub fn output_at_position(&self, pos: Point<f64, Logical>) -> Option<&Output> {
-        for output in self.outputs() {
-            if let Some(geo) = self.output_geometry(output) {
-                if geo.to_f64().contains(pos) {
-                    return Some(output);
-                }
-            }
-        }
-        None
-
+        self.output_vec.iter()
+            .find(|oe| oe.output_geometry().is_some_and(|geo| geo.to_f64().contains(pos)))
+            .map(|oe| &oe.output)
     }
 
-    // TODO: cache this unless the outputs change
+    /// The smallest rectangle containing all of the outputs, or None if there aren't any.
     pub fn output_bbox(&self) -> Option<Rectangle<i32, Logical>> {
         let mut x_min = i32::MAX;
         let mut y_min = i32::MAX;
         let mut x_max = i32::MIN;
         let mut y_max = i32::MIN;
 
-        for output in self.outputs() {
-            if let Some(geo) = self.output_geometry(output) {
-                x_min = x_min.min(geo.loc.x);
-                y_min = y_min.min(geo.loc.y);
-                x_max = x_max.max(geo.loc.x + geo.size.w);
-                y_max = y_max.max(geo.loc.y + geo.size.h);
-            }
+        for geo in self.output_vec.iter().filter_map(|oe| oe.output_geometry()) {
+            x_min = x_min.min(geo.loc.x);
+            y_min = y_min.min(geo.loc.y);
+            x_max = x_max.max(geo.loc.x + geo.size.w);
+            y_max = y_max.max(geo.loc.y + geo.size.h);
         }
 
         if x_min <= x_max && y_min <= y_max {
