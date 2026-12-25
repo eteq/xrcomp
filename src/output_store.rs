@@ -1,17 +1,18 @@
 //! The compositor's collection of outputs and the camera/view associated with them.
 
 use smithay::{
-    desktop::Window, 
     output::Output, 
     utils::{Logical, Point, Rectangle, Size},
 };
-use glam::{Mat4, Vec3, 
+use glam::{Mat4, Vec3, Vec4,
            camera::rh::{proj::opengl::perspective, view::look_at_mat4},
 };
 
 use tracing::warn;
 
 use xrcomp::conf::load_config;
+
+use crate::window_store::{ShapeType, WindowEntry};
 
 #[derive(Clone, Debug)]
 pub struct OutputEntry {
@@ -145,10 +146,17 @@ impl OutputStore {
         self.output_entry(output)?.output_geometry()
     }
 
-    /// The outputs a window is currently shown on.
-    pub fn outputs_for_window(&self, _window: &Window) -> Vec<Output> {
-        // TODO: make this smarter and not just assume every window is in every output
-        self.outputs().cloned().collect()
+    /// The outputs whose cameras can currently see the window, which may be none of them.
+    ///
+    /// Ignores windows covering each other, and see [`Camera::may_see`] for its false positives.
+    pub fn outputs_for_window(&self, window_entry: &WindowEntry) -> Vec<Output> {
+        // Walks the window's surface tree, so only do it once rather than for each output
+        let world_matrix = window_entry.model.world_matrix(&window_entry.window);
+
+        self.output_vec.iter()
+            .filter(|oe| oe.camera.may_see(&world_matrix, window_entry.model.shape))
+            .map(|oe| oe.output.clone())
+            .collect()
     }
 
     pub fn output_at_position(&self, pos: Point<f64, Logical>) -> Option<&Output> {
@@ -238,6 +246,24 @@ impl Camera {
 
     pub fn get_inv_viewproj(&self) -> Mat4 {
         self.inv_pv
+    }
+
+    /// Whether any of a shape placed by `world_matrix` might be in the camera's view.
+    ///
+    /// Never misses a visible shape, but a shape that's just outside of a corner of the view can be
+    /// reported as visible.
+    pub fn may_see(&self, world_matrix: &Mat4, shape: ShapeType) -> bool {
+        let mvp = self.pv * *world_matrix;
+        // Stay in clip space instead of dividing by w, which would flip vertices behind the camera
+        let verts: Vec<Vec4> = shape.get_vertices().iter()
+            .map(|v| mvp * v.pos.extend(1.0))
+            .collect();
+
+        // The view is -w <= x, y, z <= w. If all vertices are on the outer side of the same plane
+        // then so is everything between them.
+        !(0..3).any(|axis| {
+            verts.iter().all(|v| v[axis] > v.w) || verts.iter().all(|v| v[axis] < -v.w)
+        })
     }
 
     pub fn yaw(&mut self, anglerad: f32) {

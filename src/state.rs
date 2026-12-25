@@ -287,8 +287,9 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
         // Smithay only sends events for surfaces whose state changed, so repeating this is fine, and
         // needed to pick up new popups and subsurfaces.
-        for window in self.window_store.windows() {
-            let visible_on = self.output_store.outputs_for_window(window);
+        for window_entry in self.window_store.window_entries() {
+            let window = &window_entry.window;
+            let visible_on = self.output_store.outputs_for_window(window_entry);
             for output in self.output_store.outputs() {
                 if visible_on.contains(output) {
                     // The overlap is relative to the window, so this counts all of the window as
