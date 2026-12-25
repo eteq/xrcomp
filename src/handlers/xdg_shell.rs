@@ -180,10 +180,9 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             });
 
             if !initial_configure_sent {
-                let bounds = self.output_store
-                    .outputs_for_window(&window)
-                    .first()
-                    .and_then(|output| self.output_store.output_geometry(output))
+                // The window isn't mapped yet, so it's not visible on any output to take the size from
+                let bounds = self.get_focused_output()
+                    .and_then(|output| self.output_store.output_geometry(&output))
                     .map(|geo| geo.size);
 
                 let toplevel = window.toplevel().unwrap();

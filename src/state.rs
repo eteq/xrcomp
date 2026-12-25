@@ -268,15 +268,15 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         self.window_store.find_toplevel(&focused).cloned()
     }
 
-    pub fn get_focused_output(self: &mut Self) -> Option<Output> {
-        let window = self.get_focused_window()?;
-        let outputs = self.output_store.outputs_for_window(&window);
-
-        if outputs.len() > 1 {
-            warn!("Window is associated with multiple outputs, using the first one for get_focused_output.");
-        }
-        
-        outputs.into_iter().next()
+    /// The output the pointer is on, or the first output if it isn't on any (e.g. in a gap between
+    /// outputs). None only if there are no outputs.
+    ///
+    /// Deliberately independent of the focused window, which might not be visible on any output.
+    pub fn get_focused_output(&self) -> Option<Output> {
+        self.output_store
+            .output_at_position(self.pointer().current_location())
+            .or_else(|| self.output_store.outputs().next())
+            .cloned()
     }
 
     /// Drops dead windows and popups, and sends output enter/leave events to clients.
