@@ -295,7 +295,8 @@ impl WindowModel {
             let loc = glam_newer::Vec3::new(location.x, location.y, location.z);
             let center = glam_newer::Vec3::ZERO;
             let up = glam_newer::Vec3::Y;
-            let quat = glam_newer::camera::model::look_at_quat(loc, center, up, glam_newer::Vec3::NEG_Z, glam_newer::Vec3::Y);
+            // Forward is +z rather than the usual OpenGL -z, because that puts the window texture facing the origin
+            let quat = glam_newer::camera::model::look_at_quat(loc, center, up, glam_newer::Vec3::Z, glam_newer::Vec3::Y);
             orientation.w = quat.w;
             orientation.x = quat.x;
             orientation.y = quat.y;
