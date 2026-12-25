@@ -259,7 +259,6 @@ pub fn run_udev(ipc_socket_name: Option<String>) {
         match result {
             Ok(_) => {
                 state.refresh();
-                state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();
             }
             Err(err) => {
@@ -344,6 +343,7 @@ impl State<UdevData> {
             Err(err) => {
                 warn!("Failed to initialize drm output for {}: {}", output_name, err);
                 self.display_handle.remove_global::<State<UdevData>>(global);
+                // Nothing has entered this output yet, so there are no clients to tell
                 self.output_store.remove_output(&output);
                 return;
             }
@@ -363,7 +363,7 @@ impl State<UdevData> {
 
     fn connector_disconnected(&mut self, _connector: connector::Info, crtc: crtc::Handle) {
         if let Some(surface) = self.backend_data.surfaces.remove(&crtc) {
-            self.output_store.remove_output(&surface.output);
+            self.remove_output(&surface.output);
             self.display_handle.remove_global::<State<UdevData>>(surface.global);
         }
     }

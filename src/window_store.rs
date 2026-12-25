@@ -94,13 +94,9 @@ impl WindowStore {
 impl WindowStore {
     // --- Maintenance ---
 
-    /// Drops dead windows and sends output enter/leave events to clients.
-    ///
-    /// Should be called periodically, ideally before every flush of the wayland clients.
-    pub fn refresh(&mut self) {
+    /// Drops windows whose client surface is gone.
+    pub fn remove_dead_windows(&mut self) {
         self.window_vec.retain(|e| e.alive());
-
-        // TODO: call Window.output_enter and Window.output_leave on relevant outputs or maybe just Output.enter(&surface)/Output.leave(&surface) or maybe in output_store
     }
 }
 

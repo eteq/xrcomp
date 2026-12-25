@@ -168,7 +168,6 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
             state.running = false;
         } else {
             state.refresh();
-            state.popups.cleanup();
             let _ = state.display_handle.flush_clients();
         }
     }

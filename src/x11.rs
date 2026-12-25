@@ -173,7 +173,6 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
         match result {
             Ok(_) => {
                 state.refresh();
-                state.popups.cleanup();
                 let _ = state.display_handle.flush_clients();
             }
             Err(err) => {

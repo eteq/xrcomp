@@ -122,6 +122,8 @@ impl OutputStore {
         }
     }
 
+    /// Only forgets the output. Use `State::remove_output` if windows may have already entered it, so
+    /// that clients are told that they left.
     pub fn remove_output(&mut self, output: &Output) {
         self.output_vec.retain(|o| o.output != *output);
     }
@@ -143,21 +145,10 @@ impl OutputStore {
         self.output_entry(output)?.output_geometry()
     }
 
-    /// The outputs a window is currently shown on (as of the last [`Self::refresh`]).
+    /// The outputs a window is currently shown on.
     pub fn outputs_for_window(&self, _window: &Window) -> Vec<Output> {
         // TODO: make this smarter and not just assume every window is in every output
         self.outputs().cloned().collect()
-    }
-
-    /// Drops dead windows and sends output enter/leave events to clients.
-    ///
-    /// Should be called periodically, ideally before every flush of the wayland clients.
-    pub fn refresh(&mut self) {
-        // TODO: call Window.output_enter and Window.output_leave on relevant outputs or maybe just Output.enter(&surface)/Output.leave(&surface) . Or maybe in window_store?
-
-        for oe in self.output_vec.iter() {
-            oe.output.cleanup();
-        }
     }
 
     pub fn output_at_position(&self, pos: Point<f64, Logical>) -> Option<&Output> {

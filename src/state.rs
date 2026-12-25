@@ -1,7 +1,7 @@
 use std::{ffi::OsString, sync::Arc, time::Instant, mem, error};
 
 use smithay::{
-    desktop::{PopupManager, Window}, input::{Seat, SeatState, pointer::PointerHandle}, 
+    desktop::{PopupManager, Window, space::SpaceElement}, input::{Seat, SeatState, pointer::PointerHandle}, 
     output::Output,
     reexports::{
         wayland_server::protocol::wl_surface::WlSurface,
@@ -279,12 +279,40 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         outputs.into_iter().next()
     }
 
-    /// Drops dead windows and sends output enter/leave events to clients.
+    /// Drops dead windows and popups, and sends output enter/leave events to clients.
     ///
     /// Should be called periodically, ideally before every flush of the wayland clients.
     pub fn refresh(&mut self) {
-        self.window_store.refresh();
-        self.output_store.refresh();
+        self.window_store.remove_dead_windows();
+
+        // Smithay only sends events for surfaces whose state changed, so repeating this is fine, and
+        // needed to pick up new popups and subsurfaces.
+        for window in self.window_store.windows() {
+            let visible_on = self.output_store.outputs_for_window(window);
+            for output in self.output_store.outputs() {
+                if visible_on.contains(output) {
+                    // The overlap is relative to the window, so this counts all of the window as
+                    // visible if any of it is.
+                    window.output_enter(output, window.bbox_with_popups());
+                } else {
+                    window.output_leave(output);
+                }
+            }
+        }
+
+        for output in self.output_store.outputs() {
+            output.cleanup();
+        }
+        self.popups.cleanup();
+    }
+
+    /// Removes an output, telling clients that their windows have left it.
+    pub fn remove_output(&mut self, output: &Output) {
+        // `refresh` only looks at outputs that are in the store, so it can't do this afterwards
+        for window in self.window_store.windows() {
+            window.output_leave(output);
+        }
+        self.output_store.remove_output(output);
     }
 
 }

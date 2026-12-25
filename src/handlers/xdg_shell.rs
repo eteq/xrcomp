@@ -42,7 +42,7 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
-        // `WindowStore::refresh` would also drop the window once it is dead, but doing it
+        // `State::refresh` would also drop the window once it is dead, but doing it
         // here removes it right away instead of on the next refresh.
         if let Some(window) = self.window_store.find_toplevel(surface.wl_surface()).cloned() {
             self.window_store.remove_window(&window);
