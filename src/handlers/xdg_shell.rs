@@ -1,6 +1,9 @@
 use smithay::{
-    desktop::{PopupKind, Window},
-    //desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
+    desktop::{
+        PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window,
+        find_popup_root_surface,
+    },
+    //desktop::get_popup_toplevel_coords, // for unconstrain_popup
     input::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
@@ -98,8 +101,44 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         pointer.set_grab(self, grab, serial, Focus::Clear);
     }
 
-    fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
-        // TODO popup grabs
+    /// A client wants a popup (e.g. a menu) to take over the input: the popup gets the keyboard
+    /// focus, and clicking anywhere outside of the client dismisses it.
+    fn grab(&mut self, surface: PopupSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let seat: Seat<Self> = Seat::from_resource(&seat).unwrap();
+        let popup = PopupKind::Xdg(surface);
+
+        let Ok(root) = find_popup_root_surface(&popup) else { return };
+        if self.window_store.find_toplevel(&root).is_none() { return }
+
+        // On failure smithay has already dismissed the popup or sent a protocol error if needed
+        let Ok(mut grab) = self.popups.grab_popup(root, popup, &seat, serial) else { return };
+
+        let keyboard = seat.get_keyboard();
+        let pointer = seat.get_pointer();
+
+        // Don't steal the input from an unrelated grab, e.g. a window being moved. The previous
+        // serial is that of the parent menu's grab, which a submenu is allowed to replace.
+        let is_ours = |s: Serial| s == serial || Some(s) == grab.previous_serial();
+        let keyboard_busy = keyboard.as_ref()
+            .and_then(|k| k.with_grab(|s, _| !is_ours(s)))
+            .unwrap_or(false);
+        let pointer_busy = pointer.as_ref()
+            .and_then(|p| p.with_grab(|s, _| !is_ours(s)))
+            .unwrap_or(false);
+        if keyboard_busy || pointer_busy {
+            grab.ungrab(PopupUngrabStrategy::All);
+            return;
+        }
+
+        // The keyboard has to go first: replacing a parent menu's pointer grab also ends the
+        // keyboard grab if that still has the parent's serial.
+        if let Some(keyboard) = keyboard {
+            keyboard.set_focus(self, grab.current_grab(), serial);
+            keyboard.set_grab(self, PopupKeyboardGrab::new(&grab), serial);
+        }
+        if let Some(pointer) = pointer {
+            pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
+        }
     }
 }
 

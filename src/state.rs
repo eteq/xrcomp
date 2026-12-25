@@ -259,7 +259,12 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
 
     pub fn get_focused_window(self: &mut Self) -> Option<Window> {
-        let focused = self.seat.get_keyboard().unwrap().current_focus()?;
+        let keyboard = self.seat.get_keyboard().unwrap();
+        // While a popup has grabbed the keyboard the focus is the popup's surface, but the grab's
+        // start data has the toplevel that the popup belongs to.
+        let focused = keyboard.grab_start_data()
+            .and_then(|start_data| start_data.focus)
+            .or_else(|| keyboard.current_focus())?;
         self.window_store.find_toplevel(&focused).cloned()
     }
 

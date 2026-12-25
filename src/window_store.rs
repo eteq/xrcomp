@@ -182,7 +182,7 @@ pub fn pointer_ray(pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectan
 ///
 /// Unlike `cast_ray_to_window` the plane is infinite, so this keeps working when the pointer is
 /// off the window, e.g. while resizing it.
-// TODO: this assumes a flat window, so other shapes will need their own version
+// this assumes a flat window, so other shapes will need their own version
 pub fn pointer_on_window_plane(pos: Point<f64, Logical>,
                                camera: &Camera,
                                output_geo: Rectangle<i32, Logical>,

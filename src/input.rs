@@ -7,8 +7,7 @@ use smithay::{
         keyboard::{FilterResult, Keysym},
         pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
     },
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::SERIAL_COUNTER,
+    utils::{SERIAL_COUNTER, Serial},
 };
 
 use crate::state::{Backend, State};
@@ -115,7 +114,6 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             }
             InputEvent::PointerButton { event, .. } => {
                 let pointer = self.seat.get_pointer().unwrap();
-                let keyboard = self.seat.get_keyboard().unwrap();
 
                 let serial = SERIAL_COUNTER.next_serial();
 
@@ -123,31 +121,12 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
                 let button_state = event.state();
 
-                if ButtonState::Pressed == button_state && !pointer.is_grabbed() {
-                    if let Some(output) = self.output_store.output_at_position(pointer.current_location()) {
-                        if let Some(oe) = self.output_store.output_entry(output) {
-                            if let Some(window) = self.window_store.cast_ray_to_first_window(pointer.current_location(), 
-                                &oe.camera, oe.output_geometry().unwrap())
-                                .map(|(w, _)| w.clone()) {
-                                self.window_store.activate(Some(&window));
-                                keyboard.set_focus(
-                                    self,
-                                    Some(window.toplevel().unwrap().wl_surface().clone()),
-                                    serial,
-                                );
-                                self.window_store.windows().for_each(|window| {
-                                    window.toplevel().unwrap().send_pending_configure();
-                                });
-                            } else {
-                                self.window_store.activate(None);
-                                self.window_store.windows().for_each(|window| {
-                                    window.toplevel().unwrap().send_pending_configure();
-                                });
-                                keyboard.set_focus(self, Option::<WlSurface>::None, serial);
-                            }
-                        }
-                    }
-                };
+                let pressed = button_state == ButtonState::Pressed;
+                let was_grabbed = pointer.is_grabbed();
+
+                if pressed && !was_grabbed {
+                    self.focus_window_under_pointer(serial);
+                }
 
                 pointer.button(
                     self,
@@ -158,7 +137,13 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                         time: event.time(),
                     },
                 );
-                
+
+                // The press ended a grab, i.e. it was a click outside of a popup that dismissed it.
+                // It should still focus what was clicked on, like any other click.
+                if pressed && was_grabbed && !pointer.is_grabbed() {
+                    self.focus_window_under_pointer(serial);
+                }
+
                 pointer.frame(self);
             }
             InputEvent::PointerAxis { event, .. } => {
@@ -202,6 +187,26 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             }
             _ => {}
         }
+    }
+
+    /// Activates the window under the pointer and gives it the keyboard focus, or clears both if
+    /// there's no window there.
+    fn focus_window_under_pointer(&mut self, serial: Serial) {
+        let pos = self.pointer().current_location();
+        let Some(output) = self.output_store.output_at_position(pos) else { return };
+        let Some(oe) = self.output_store.output_entry(output) else { return };
+        let Some(output_geo) = oe.output_geometry() else { return };
+
+        let window = self.window_store
+            .cast_ray_to_first_window(pos, &oe.camera, output_geo)
+            .map(|(w, _)| w.clone());
+
+        self.window_store.activate(window.as_ref());
+        let focus = window.map(|w| w.toplevel().unwrap().wl_surface().clone());
+        self.seat.get_keyboard().unwrap().set_focus(self, focus, serial);
+        self.window_store.windows().for_each(|window| {
+            window.toplevel().unwrap().send_pending_configure();
+        });
     }
 }
 
