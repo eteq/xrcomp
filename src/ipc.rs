@@ -26,6 +26,14 @@ pub enum Command {
     GetWindowsInfo,
     /// Get output information
     GetOutputInfo,
+    /// Move a window to a specific position in 3D space (if the window ID isn't given, use the focused window)
+    MoveWindowTo {
+        x: f64, y: f64, z: f64,
+        #[arg(short, long)]
+        windowid: Option<usize>, 
+        #[arg(short, long)]
+        preserve_orientation: bool 
+    },
 }
 
 

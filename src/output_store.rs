@@ -270,16 +270,4 @@ impl Camera {
         let (_, rotation, _) = self.view.to_scale_rotation_translation();
         rotation
     }
-
-    pub fn set_location(&mut self, location: Vec3) {
-        let (scale, rotation, _) = self.view.to_scale_rotation_translation();
-        let newview = Mat4::from_scale_rotation_translation(scale, rotation, location);
-        self.set_view_proj(Some(newview), None);
-    }
-
-    pub fn set_orientation(&mut self, orientation: glam::Quat) {
-        let (scale, _, translation) = self.view.to_scale_rotation_translation();
-        let newview = Mat4::from_scale_rotation_translation(scale, orientation, translation);
-        self.set_view_proj(Some(newview), None);
-    }
 }

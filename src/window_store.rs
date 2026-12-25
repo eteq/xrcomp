@@ -84,6 +84,10 @@ impl WindowStore {
     pub fn get_entry(&self, window: &Window) -> Option<&WindowEntry> {
         self.window_vec.iter().find(|e| &e.window == window)
     }
+
+    pub fn get_entry_mut(&mut self, window: &Window) -> Option<&mut WindowEntry> {
+        self.window_vec.iter_mut().find(|e| &e.window == window)
+    }
 }
 
 
@@ -248,6 +252,25 @@ impl WindowModel {
         self.model_matrix
             * Mat4::from_translation(Vec3::new(dx as f32, -dy as f32, 0.0)) // surface y is down, world y is up
             * Mat4::from_scale(Vec3::new(bbox.size.w as f32, bbox.size.h as f32, 1.0))
+    }
+
+    /// Move this window to the specified location in world space.
+    /// If `preserve_orientation` is true, the window's current orientation will be maintained, otherwise 
+    /// the window will be pointed at the origin.
+    pub fn set_location(&mut self, location: Vec3, preserve_orientation: bool) {
+        let (scale, mut orientation, _) = self.model_matrix.to_scale_rotation_translation();
+        if !preserve_orientation {
+            // TODO: replace with glam::camera::model::look_at_quat or similar once available in glam.
+            let loc = glam_newer::Vec3::new(location.x, location.y, location.z);
+            let center = glam_newer::Vec3::ZERO;
+            let up = glam_newer::Vec3::Y;
+            let quat = glam_newer::camera::model::look_at_quat(loc, center, up, glam_newer::Vec3::NEG_Z, glam_newer::Vec3::Y);
+            orientation.w = quat.w;
+            orientation.x = quat.x;
+            orientation.y = quat.y;
+            orientation.z = quat.z;
+        }
+        self.model_matrix = Mat4::from_scale_rotation_translation(scale, orientation, location);
     }
 }
 

@@ -15,6 +15,8 @@ use tracing::{warn, info};
 use xrcomp::ipc::{Command, CommandResponse};
 use xrcomp::conf::{write_config, get_config_path};
 
+use glam::Vec3;
+
 use crate::state::{Backend, State};
 use crate::input::do_compositor_action;
 
@@ -231,7 +233,6 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
                 success = true;
                 result = Some(infostring);
             }
-
             Command::GetOutputInfo => {
                 info!("IPC command: GetOutputInfo");
 
@@ -256,6 +257,41 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
 
                 if success {
                     result = Some(infostring);
+                }
+            }
+            Command::MoveWindowTo { x, y, z, windowid , preserve_orientation } => {
+                info!("IPC command: MoveWindowTo");
+
+                let windowop = match windowid {
+                    Some(id) => {
+                        let mut res = None;
+                        result = Some(format!("Window with ID {} not found", id));
+                        for w in state.window_store.windows() {
+                            if w.id() == *id {
+                                res = Some(w.clone());
+                                break;
+                            }
+                        }
+                        res
+                    }
+                    None => {
+                        match state.get_focused_window() {
+                            Some(w) => Some(w),
+                            None =>  {
+                                result = Some(format!("No focused window and no specific window ID provided"));
+                                None
+                            },
+                        }
+                    }
+                };
+                if let Some(window) = windowop {
+                    result = Some(format!("Moved window ID {} to position ({}, {}, {})", window.id(), x, y, z));
+                    if let Some(we) = state.window_store.get_entry_mut(&window) {
+                        we.model.set_location(Vec3::new(*x as f32, *y as f32, *z as f32), *preserve_orientation);
+                        success = true;
+                    } else {
+                        result = Some(format!("Window ID {} not found in window store", window.id()));
+                    }
                 }
             }
         };        
