@@ -196,19 +196,17 @@ pub fn pointer_on_window_plane(pos: Point<f64, Logical>,
 }
 
 /// How close to straight up/down `dragged_window_location` lets the center of a window get. Exactly
-/// at the poles there's no way to tell which way is up for a window that faces the origin.
+/// at the poles there's no way to tell which way is up for a window that faces the camera.
 const MAX_DRAG_PITCH_DEG: f32 = 85.0;
 
 /// Where the center of a window has to be for the point `grab_local` on it to be in the direction
-/// `dir` (normalized) from the origin, for a window that is `radius` away from the origin and faces
-/// it the way `WindowModel::set_location` does without `preserve_orientation`.
+/// `dir` (normalized) from `camera_loc`, for a window that is `radius` away from `camera_loc` and
+/// faces it the way `WindowModel::set_location` does with `orient_at = Some(camera_loc)`.
 ///
 /// `grab_local` is in the window's local coordinates, see `pointer_on_window_plane`.
-// TODO: this assumes that the camera is at the origin. If cameras can move, `dir` has to be the
-// direction to where the pointer's ray hits the sphere the grabbed point is on.
-pub fn dragged_window_location(grab_local: Vec2, radius: f32, dir: Vec3) -> Vec3 {
-    // A window facing the origin without any roll is one straight ahead at (0, 0, -radius) that's
-    // been pitched and then yawed around the origin, so find the angles that take v to dir.
+pub fn dragged_window_location(grab_local: Vec2, radius: f32, dir: Vec3, camera_loc: Vec3) -> Vec3 {
+    // Relative to the camera, a window facing it without any roll is one straight ahead at
+    // (0, 0, -radius) that's been pitched and then yawed, so find the angles that take v to dir.
     let v = grab_local.extend(-radius).normalize();
 
     // Yaw doesn't change y, so the pitch alone has to get y right
@@ -221,7 +219,7 @@ pub fn dragged_window_location(grab_local: Vec2, radius: f32, dir: Vec3) -> Vec3
     let pitched_z = -rho * (pitch + v_elevation).cos();
     let yaw = dir.x.atan2(dir.z) - v.x.atan2(pitched_z);
 
-    Mat4::from_rotation_y(yaw).transform_point3(
+    camera_loc + Mat4::from_rotation_y(yaw).transform_point3(
         Mat4::from_rotation_x(pitch).transform_point3(Vec3::new(0.0, 0.0, -radius)))
 }
 
@@ -312,16 +310,16 @@ impl WindowModel {
     }
 
     /// Move this window to the specified location in world space.
-    /// If `preserve_orientation` is true, the window's current orientation will be maintained, otherwise 
-    /// the window will be pointed at the origin.
-    pub fn set_location(&mut self, location: Vec3, preserve_orientation: bool) {
+    /// If `orient_at` is None, the window's current orientation will be maintained, otherwise the
+    /// window will be pointed at that world space location (e.g. a camera's).
+    pub fn set_location(&mut self, location: Vec3, orient_at: Option<Vec3>) {
         let (scale, mut orientation, _) = self.model_matrix.to_scale_rotation_translation();
-        if !preserve_orientation {
+        if let Some(target) = orient_at {
             // TODO: replace with glam::camera::model::look_at_quat or similar once available in glam.
             let loc = glam_newer::Vec3::new(location.x, location.y, location.z);
-            let center = glam_newer::Vec3::ZERO;
+            let center = glam_newer::Vec3::new(target.x, target.y, target.z);
             let up = glam_newer::Vec3::Y;
-            // Forward is +z rather than the usual OpenGL -z, because that puts the window texture facing the origin
+            // Forward is +z rather than the usual OpenGL -z, because that puts the window texture facing the target
             let quat = glam_newer::camera::model::look_at_quat(loc, center, up, glam_newer::Vec3::Z, glam_newer::Vec3::Y);
             orientation.w = quat.w;
             orientation.x = quat.x;

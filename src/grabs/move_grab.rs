@@ -19,8 +19,8 @@ use smithay::{
     utils::{Logical, Point},
 };
 
-/// Drags a window around the origin: it follows the pointer while staying at the same distance and
-/// facing the origin.
+/// Drags a window around the camera: it follows the pointer while staying at the same distance from
+/// the camera and facing it.
 pub struct MoveSurfaceGrab<BackendData: Backend + 'static> {
     start_data: PointerGrabStartData<State<BackendData>>,
     window: Window,
@@ -32,7 +32,7 @@ pub struct MoveSurfaceGrab<BackendData: Backend + 'static> {
     output: Output,
     /// The point on the window that was grabbed, in the window's local coordinates.
     grab_local: Vec2,
-    /// Distance of the window's center from the origin.
+    /// Distance of the window's center from the camera when the grab started.
     radius: f32,
 }
 
@@ -49,8 +49,8 @@ impl<BackendData: Backend + 'static> MoveSurfaceGrab<BackendData> {
         let grab_local =
             pointer_on_window_plane(start_data.location, &oe.camera, oe.output_geometry()?, model_matrix)?;
 
-        let radius = model_matrix.w_axis.truncate().length();
-        // There's no direction to face for a window that's at the origin
+        let radius = model_matrix.w_axis.truncate().distance(oe.camera.get_location());
+        // There's no direction to face for a window that's at the camera
         if radius < 1.0 {
             return None;
         }
@@ -63,8 +63,9 @@ impl<BackendData: Backend + 'static> MoveSurfaceGrab<BackendData> {
         let (ray_near, ray_far) = pointer_ray(pos, &oe.camera, oe.output_geometry()?);
         let dir = (ray_far - ray_near).try_normalize()?;
 
-        let location = dragged_window_location(self.grab_local, self.radius, dir);
-        state.window_store.get_entry_mut(&self.window)?.model.set_location(location, false);
+        let camera_loc = oe.camera.get_location();
+        let location = dragged_window_location(self.grab_local, self.radius, dir, camera_loc);
+        state.window_store.get_entry_mut(&self.window)?.model.set_location(location, Some(camera_loc));
         Some(())
     }
 }

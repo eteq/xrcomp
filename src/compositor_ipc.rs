@@ -287,7 +287,16 @@ pub fn process_message<B: Backend + 'static>(message_bytes: &[u8], state: &mut S
                 if let Some(window) = windowop {
                     result = Some(format!("Moved window ID {} to position ({}, {}, {})", window.id(), x, y, z));
                     if let Some(we) = state.window_store.get_entry_mut(&window) {
-                        we.model.set_location(Vec3::new(*x as f32, *y as f32, *z as f32), *preserve_orientation);
+                        let orient_at = if *preserve_orientation {
+                            None
+                        } else {
+                            let output = state.output_store.outputs_for_window(we).into_iter().next()
+                                // The window may not be visible on any output, so fall back to the first one
+                                .or_else(|| state.output_store.outputs().next().cloned());
+                            output.and_then(|o| state.output_store.output_entry(&o))
+                                .map(|oe| oe.camera.get_location())
+                        };
+                        we.model.set_location(Vec3::new(*x as f32, *y as f32, *z as f32), orient_at);
                         success = true;
                     } else {
                         result = Some(format!("Window ID {} not found in window store", window.id()));

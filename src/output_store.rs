@@ -270,9 +270,10 @@ impl Camera {
         self.set_view_proj(Some(newview), None);
     }
 
+    /// The camera's position in world space.
     pub fn get_location(&self) -> Vec3 {
-        let (_, _, translation) = self.view.to_scale_rotation_translation();
-        translation
+        // The view matrix is world -> camera, so the camera's position is in its inverse
+        self.view.inverse().w_axis.truncate()
     }
 
     pub fn get_orientation(&self) -> glam::Quat {
