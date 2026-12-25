@@ -105,36 +105,32 @@ impl WindowStore {
     // Window location, orientation, and hit testing
 
     /// The closest window whose input region contains the pointer-space point `pos`, together
-    /// with the coordinates of the intersection point in local window pixel space. 
-    /// None if there's no window under the pointer.
+    /// with the coordinates of the intersection point in logical pixels relative to the window's
+    /// root surface's origin.
+    /// Returns None if there's no window that accepts input under the pointer.
     pub fn cast_ray_to_first_window(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(&Window, Point<f64, Logical>)> {
         let mut closest_t = f32::INFINITY;
         let mut result = None;
         for we in self.window_entries() {
-            match cast_ray_to_window(pos, camera, output_geo, we) {
-                Some((tex_coords, t)) => {
-                    // Entries are back to front, so on a tie the later one is drawn on top and wins.
-                    // The tolerance is because coplanar windows don't give exactly equal t in f32.
-                    if t <= closest_t * (1.0 + 1e-5) {
-                        closest_t = t;
-                        result = Some((&we.window, tex_coords));
-                    }
-                }
-                None => {}
-            }
+            let Some((tex_coords, t)) = cast_ray_to_window(pos, camera, output_geo, we) else { continue };
 
-            // TODO: fix the following problem: 
-            // input regions aren't actually checked here, so the closest quad wins even where it
-            // accepts no input (e.g. client-side shadows, or empty bbox space around a popup). Then
-            // `surface_under` gives None instead of trying the window behind, and clicks activate the
-            // wrong window (see PointerButton in input.rs). 
+            // Entries are back to front, so on a tie the later one is drawn on top and wins.
+            // The tolerance is because coplanar windows don't give exactly equal t in f32.
+            if t > closest_t * (1.0 + 1e-5) { continue; }
+
+            let bbox = we.window.bbox_with_popups().to_f64(); // MUST match the convention used in scene_renderer for texture coordinates
+            let window_pos = bbox.loc + Point::new(tex_coords.x as f64 * bbox.size.w,
+                                                   tex_coords.y as f64 * bbox.size.h);
+
+            // The window model covers the whole bbox, which can include parts that don't accept input (e.g.
+            // client-side shadows, or empty space around a popup). Those let the ray through to
+            // whatever is behind them.
+            if we.window.surface_under(window_pos, WindowSurfaceType::ALL).is_none() { continue; }
+
+            closest_t = t;
+            result = Some((&we.window, window_pos));
         }
-        result.map(|(w, v)| {
-            let bbox = w.bbox_with_popups().to_f64(); // MUST match the convention used in scene_renderer for texture coordinates
-            let pt = Point::new(v.x as f64 * bbox.size.w, 
-                                v.y as f64 * bbox.size.h);
-            (w, pt)
-        })
+        result
     }
 
     /// The surface under the pointer-space point `pos`, together with the surface's origin in
@@ -143,11 +139,7 @@ impl WindowStore {
     /// Windows can be arbitrarily transformed, so the origin is only valid for this exact `pos`:
     /// it must be paired with an event at the same location.
     pub fn surface_under(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (window, window_tl_corner) = self.cast_ray_to_first_window(pos, camera, output_geo)?;
-        // The ray cast is relative to the bbox's top-left, but `Window::surface_under` works
-        // relative to the root surface's (0, 0).
-        let window_pos = window_tl_corner + window.bbox_with_popups().loc.to_f64();
-
+        let (window, window_pos) = self.cast_ray_to_first_window(pos, camera, output_geo)?;
         let (wlsurface, surfaceloc) = window.surface_under(window_pos, WindowSurfaceType::ALL)?;
         let surface_local = window_pos - surfaceloc.to_f64();
 
