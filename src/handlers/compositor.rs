@@ -1,5 +1,5 @@
 use crate::{
-    //grabs::resize_grab, // TODO: reenable
+    grabs::resize_grab,
     state::{Backend, ClientState, State},
 };
 use smithay::{
@@ -39,7 +39,7 @@ impl<BackendData: Backend + 'static> CompositorHandler for State<BackendData> {
         };
 
         self.handle_commit(surface);
-        // resize_grab::handle_commit(&mut self.window_store, surface); // TODO: reenable
+        resize_grab::handle_commit(&mut self.window_store, surface);
     }
 }
 

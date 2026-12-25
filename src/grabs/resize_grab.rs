@@ -4,7 +4,8 @@
 //! enters a ResizeSurfaceGrab state.
 
 use crate::state::{Backend, State};
-use crate::window_store::WindowStore;
+use crate::window_store::{WindowStore, pointer_on_window_plane};
+use glam::{Mat4, Vec2, Vec3};
 use smithay::{
     desktop::Window,
     input::pointer::{
@@ -13,10 +14,11 @@ use smithay::{
         GestureSwipeUpdateEvent, GrabStartData as PointerGrabStartData, MotionEvent, PointerGrab,
         PointerInnerHandle, RelativeMotionEvent,
     },
+    output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel, wayland_server::protocol::wl_surface::WlSurface,
     },
-    utils::{Logical, Point, Rectangle, Size},
+    utils::{IsAlive, Logical, Point, Serial, Size},
     wayland::{compositor, shell::xdg::SurfaceCachedState},
 };
 use std::cell::RefCell;
@@ -44,37 +46,68 @@ impl From<xdg_toplevel::ResizeEdge> for ResizeEdge {
     }
 }
 
+/// Upper limit for either side of a window while resizing. When a window is seen nearly edge-on a
+/// tiny pointer motion covers a huge distance on its plane, which clients can't allocate buffers for.
+const MAX_WINDOW_SIDE: i32 = 8192;
+
 pub struct ResizeSurfaceGrab<BackendData: Backend + 'static> {
     start_data: PointerGrabStartData<State<BackendData>>,
     window: Window,
 
     edges: ResizeEdge,
 
-    initial_rect: Rectangle<i32, Logical>,
+    /// The output the grab started on. Its camera is used for the whole grab, even if the pointer
+    /// moves on to another output, since switching cameras would make the size jump.
+    /// This is the output rather than a copy of its camera, so that panning or config changes during
+    /// the grab are picked up.
+    output: Output,
+    /// Where the grab started on the window's plane, in the local coordinates of `initial.model_matrix`.
+    start_local: Vec2,
+    initial: InitialPlacement,
     last_window_size: Size<i32, Logical>,
 }
 
 impl<BackendData: Backend + 'static> ResizeSurfaceGrab<BackendData> {
+    /// Sets up the grab, or returns None if the window can't be resized from where the pointer is.
     pub fn start(
+        state: &State<BackendData>,
         start_data: PointerGrabStartData<State<BackendData>>,
         window: Window,
         edges: ResizeEdge,
-        initial_window_rect: Rectangle<i32, Logical>,
-    ) -> Self {
-        let initial_rect = initial_window_rect;
+    ) -> Option<Self> {
+        let initial = InitialPlacement {
+            model_matrix: state.window_store.get_entry(&window)?.model.model_matrix,
+            size: window.geometry().size,
+        };
+        let output = state.output_store.output_at_position(start_data.location)?.clone();
+        let start_local = pointer_local(state, &output, start_data.location, &initial)?;
 
-        ResizeSurfaceState::with(window.toplevel().unwrap().wl_surface(), |state| {
-            *state = ResizeSurfaceState::Resizing { edges, initial_rect };
+        ResizeSurfaceState::with(window.toplevel()?.wl_surface(), |state| {
+            *state = ResizeSurfaceState::Resizing { edges, initial };
         });
 
-        Self {
+        Some(Self {
             start_data,
             window,
             edges,
-            initial_rect,
-            last_window_size: initial_rect.size,
-        }
+            output,
+            start_local,
+            initial,
+            last_window_size: initial.size,
+        })
     }
+}
+
+/// The pointer-space point `pos` as seen through `output`, projected onto the plane the window was
+/// on when the grab started.
+fn pointer_local<BackendData: Backend + 'static>(
+    state: &State<BackendData>,
+    output: &Output,
+    pos: Point<f64, Logical>,
+    initial: &InitialPlacement,
+) -> Option<Vec2> {
+    let oe = state.output_store.output_entry(output)?;
+    pointer_on_window_plane(pos, &oe.camera, oe.output_geometry()?, initial.model_matrix)
 }
 
 impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for ResizeSurfaceGrab<BackendData> {
@@ -88,25 +121,31 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for ResizeS
         // While the grab is active, no client has pointer focus
         handle.motion(data, None, event);
 
-        let mut delta = event.location - self.start_data.location;
-
-        let mut new_window_width = self.initial_rect.size.w;
-        let mut new_window_height = self.initial_rect.size.h;
-
-        if self.edges.intersects(ResizeEdge::LEFT | ResizeEdge::RIGHT) {
-            if self.edges.intersects(ResizeEdge::LEFT) {
-                delta.x = -delta.x;
-            }
-
-            new_window_width = (self.initial_rect.size.w as f64 + delta.x) as i32;
+        if !self.window.alive() {
+            handle.unset_grab(self, data, event.serial, event.time, true);
+            return;
         }
 
-        if self.edges.intersects(ResizeEdge::TOP | ResizeEdge::BOTTOM) {
-            if self.edges.intersects(ResizeEdge::TOP) {
-                delta.y = -delta.y;
-            }
+        // Keep the last size while the pointer is somewhere that doesn't hit the window's plane
+        let Some(local) = pointer_local(data, &self.output, event.location, &self.initial) else {
+            return;
+        };
+        // World units are logical pixels, so this is directly the change in window size
+        let delta = local - self.start_local;
 
-            new_window_height = (self.initial_rect.size.h as f64 + delta.y) as i32;
+        let mut new_window_width = self.initial.size.w;
+        let mut new_window_height = self.initial.size.h;
+
+        // Note that y is up here, unlike in pointer space
+        if self.edges.intersects(ResizeEdge::RIGHT) {
+            new_window_width = (self.initial.size.w as f32 + delta.x).round() as i32;
+        } else if self.edges.intersects(ResizeEdge::LEFT) {
+            new_window_width = (self.initial.size.w as f32 - delta.x).round() as i32;
+        }
+        if self.edges.intersects(ResizeEdge::TOP) {
+            new_window_height = (self.initial.size.h as f32 + delta.y).round() as i32;
+        } else if self.edges.intersects(ResizeEdge::BOTTOM) {
+            new_window_height = (self.initial.size.h as f32 - delta.y).round() as i32;
         }
 
         let (min_size, max_size) =
@@ -116,15 +155,14 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for ResizeS
                 (data.min_size, data.max_size)
             });
 
-        let min_width = min_size.w.max(1);
-        let min_height = min_size.h.max(1);
+        // 0 means the client has no maximum
+        let max_width = if max_size.w == 0 { MAX_WINDOW_SIDE } else { max_size.w.min(MAX_WINDOW_SIDE) };
+        let max_height = if max_size.h == 0 { MAX_WINDOW_SIDE } else { max_size.h.min(MAX_WINDOW_SIDE) };
 
-        let max_width = if max_size.w == 0 { i32::MAX } else { max_size.w };
-        let max_height = if max_size.h == 0 { i32::MAX } else { max_size.h };
-
+        // The client's minimum is applied last so that it always wins
         self.last_window_size = Size::from((
-            new_window_width.max(min_width).min(max_width),
-            new_window_height.max(min_height).min(max_height),
+            new_window_width.min(max_width).max(min_size.w).max(1),
+            new_window_height.min(max_height).max(min_size.h).max(1),
         ));
 
         let xdg = self.window.toplevel().unwrap();
@@ -162,18 +200,24 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for ResizeS
             // No more buttons are pressed, release the grab.
             handle.unset_grab(self, data, event.serial, event.time, true);
 
+            if !self.window.alive() {
+                return;
+            }
+
             let xdg = self.window.toplevel().unwrap();
             xdg.with_pending_state(|state| {
                 state.states.unset(xdg_toplevel::State::Resizing);
                 state.size = Some(self.last_window_size);
             });
 
-            xdg.send_pending_configure();
+            // Always send one, so that there is a serial to wait for
+            let serial = xdg.send_configure();
 
             ResizeSurfaceState::with(xdg.wl_surface(), |state| {
                 *state = ResizeSurfaceState::WaitingForLastCommit {
                     edges: self.edges,
-                    initial_rect: self.initial_rect,
+                    initial: self.initial,
+                    serial,
                 };
             });
         }
@@ -271,23 +315,61 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for ResizeS
     fn unset(&mut self, _data: &mut State<BackendData>) {}
 }
 
+/// The window's size and placement when the resize started.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct InitialPlacement {
+    model_matrix: Mat4,
+    /// Size of the window's geometry, i.e. excluding shadows and popups.
+    size: Size<i32, Logical>,
+}
+
+impl InitialPlacement {
+    /// The model matrix that keeps the edges that aren't being dragged where they were, now that
+    /// the window's geometry has size `size`.
+    ///
+    /// Model matrices place the *center* of the window, so without this a resize would grow the
+    /// window in both directions, whichever edge is dragged.
+    fn anchored_model_matrix(&self, edges: ResizeEdge, size: Size<i32, Logical>) -> Mat4 {
+        // The center is at the integer half of the size, see `WindowModel::world_matrix`. So the
+        // left/top edges are `size / 2` away from it, and the right/bottom ones `size - size / 2`.
+        let near = |side: i32| side / 2;
+        let far = |side: i32| side - side / 2;
+
+        let mut shift = Vec3::ZERO;
+        if edges.intersects(ResizeEdge::RIGHT) {
+            shift.x = (near(size.w) - near(self.size.w)) as f32;
+        } else if edges.intersects(ResizeEdge::LEFT) {
+            shift.x = (far(self.size.w) - far(size.w)) as f32;
+        }
+        // y is up
+        if edges.intersects(ResizeEdge::BOTTOM) {
+            shift.y = (near(self.size.h) - near(size.h)) as f32;
+        } else if edges.intersects(ResizeEdge::TOP) {
+            shift.y = (far(size.h) - far(self.size.h)) as f32;
+        }
+
+        // Applied before the model matrix, so the shift is within the window's own plane
+        self.model_matrix * Mat4::from_translation(shift)
+    }
+}
+
 /// State of the resize operation.
 ///
 /// It is stored inside of WlSurface, and can be accessed using [`ResizeSurfaceState::with`]
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 enum ResizeSurfaceState {
     #[default]
     Idle,
     Resizing {
         edges: ResizeEdge,
-        /// The initial window size and location.
-        initial_rect: Rectangle<i32, Logical>,
+        initial: InitialPlacement,
     },
-    /// Resize is done, we are now waiting for last commit, to do the final move
+    /// Resize is done, we are now waiting for the client to commit the final size
     WaitingForLastCommit {
         edges: ResizeEdge,
-        /// The initial window size and location.
-        initial_rect: Rectangle<i32, Logical>,
+        initial: InitialPlacement,
+        /// The configure with the final size.
+        serial: Serial,
     },
 }
 
@@ -304,54 +386,33 @@ impl ResizeSurfaceState {
         })
     }
 
-    fn commit(&mut self) -> Option<(ResizeEdge, Rectangle<i32, Logical>)> {
+    /// `last_acked` is the last configure the client had acked as of this commit.
+    fn commit(&mut self, last_acked: Option<Serial>) -> Option<(ResizeEdge, InitialPlacement)> {
         match *self {
-            Self::Resizing { edges, initial_rect } => Some((edges, initial_rect)),
-            Self::WaitingForLastCommit { edges, initial_rect } => {
-                *self = Self::Idle;
-                Some((edges, initial_rect))
+            Self::Resizing { edges, initial } => Some((edges, initial)),
+            Self::WaitingForLastCommit { edges, initial, serial } => {
+                // Commits for earlier sizes can still arrive after the grab ended
+                if last_acked.is_none_or(|acked| acked >= serial) {
+                    *self = Self::Idle;
+                }
+                Some((edges, initial))
             }
             Self::Idle => None,
         }
     }
 }
 
-/// Should be called on `WlSurface::commit`
+/// Should be called on `WlSurface::commit`, after `Window::on_commit` has updated the window's size
 pub fn handle_commit(window_store: &mut WindowStore, surface: &WlSurface) -> Option<()> {
     let window = window_store.find_toplevel(surface).cloned()?;
 
-    let mut window_loc = window_store.plane_location(&window)?;
-    let geometry = window.geometry();
+    let last_acked = window
+        .toplevel()?
+        .with_cached_state(|state| state.last_acked.as_ref().map(|configure| configure.serial));
+    let (edges, initial) = ResizeSurfaceState::with(surface, |state| state.commit(last_acked))?;
 
-    let new_loc: Point<Option<i32>, Logical> = ResizeSurfaceState::with(surface, |state| {
-        state
-            .commit()
-            .and_then(|(edges, initial_rect)| {
-                edges.intersects(ResizeEdge::TOP_LEFT).then(|| {
-                    let new_x = edges
-                        .intersects(ResizeEdge::LEFT)
-                        .then_some(initial_rect.loc.x + (initial_rect.size.w - geometry.size.w));
-
-                    let new_y = edges
-                        .intersects(ResizeEdge::TOP)
-                        .then_some(initial_rect.loc.y + (initial_rect.size.h - geometry.size.h));
-
-                    (new_x, new_y).into()
-                })
-            })
-            .unwrap_or_default()
-    });
-
-    if let Some(new_x) = new_loc.x {
-        window_loc.x = new_x;
-    }
-    if let Some(new_y) = new_loc.y {
-        window_loc.y = new_y;
-    }
-
-    if new_loc.x.is_some() || new_loc.y.is_some() {
-        window_store.set_plane_location(&window, window_loc);
-    }
+    let model_matrix = initial.anchored_model_matrix(edges, window.geometry().size);
+    window_store.get_entry_mut(&window)?.model.model_matrix = model_matrix;
 
     Some(())
 }

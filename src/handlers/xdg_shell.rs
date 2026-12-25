@@ -1,5 +1,6 @@
 use smithay::{
-    desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
+    desktop::{PopupKind, Window},
+    //desktop::{PopupKind, Window, find_popup_root_surface, get_popup_toplevel_coords},
     input::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
@@ -11,7 +12,7 @@ use smithay::{
             protocol::{wl_seat, wl_surface::WlSurface},
         },
     },
-    utils::{Rectangle, Serial},
+    utils::Serial,
     wayland::{
         compositor::with_states,
         shell::xdg::{
@@ -23,7 +24,7 @@ use smithay::{
 use glam::{Mat4, Vec3};
 
 use crate::{
-    //grabs::{MoveSurfaceGrab, ResizeSurfaceGrab}, // TODO: reenable - see main.rs
+    grabs::ResizeSurfaceGrab, // TODO: reenable MoveSurfaceGrab - see grabs/mod.rs
     state::{Backend, State},
 };
 
@@ -61,7 +62,7 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         surface.send_repositioned(token);
     }
 
-    fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+    fn move_request(&mut self, _surface: ToplevelSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
         // TODO: reimplement
         // let seat = Seat::from_resource(&seat).unwrap();
         // let wl_surface = surface.wl_surface();
@@ -88,32 +89,22 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         seat: wl_seat::WlSeat,
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge) {
-        // TODO: reimplement
-        // let seat = Seat::from_resource(&seat).unwrap();
-        // let wl_surface = surface.wl_surface();
+        let seat = Seat::from_resource(&seat).unwrap();
+        let wl_surface = surface.wl_surface();
 
-        // if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
-        //     let pointer = seat.get_pointer().unwrap();
+        let Some(start_data) = check_grab(&seat, wl_surface, serial) else { return };
+        let Some(window) = self.window_store.find_toplevel(wl_surface).cloned() else { return };
+        let pointer = seat.get_pointer().unwrap();
 
-        //     let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
-        //     let initial_window_location = self.window_store.plane_location(&window).unwrap();
-        //     let initial_window_size = window.geometry().size;
+        // None if e.g. the window's plane can't be hit by the pointer, so there's nothing to drag
+        let Some(grab) = ResizeSurfaceGrab::start(self, start_data, window, edges.into()) else { return };
 
-        //     surface.with_pending_state(|state| {
-        //         state.states.set(xdg_toplevel::State::Resizing);
-        //     });
+        surface.with_pending_state(|state| {
+            state.states.set(xdg_toplevel::State::Resizing);
+        });
+        surface.send_pending_configure();
 
-        //     surface.send_pending_configure();
-
-        //     let grab = ResizeSurfaceGrab::start(
-        //         start_data,
-        //         window,
-        //         edges.into(),
-        //         Rectangle::new(initial_window_location, initial_window_size),
-        //     );
-
-        //     pointer.set_grab(self, grab, serial, Focus::Clear);
-        // }
+        pointer.set_grab(self, grab, serial, Focus::Clear);
     }
 
     fn grab(&mut self, _surface: PopupSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
@@ -186,7 +177,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             }
         }
     }
-    fn unconstrain_popup(&self, popup: &PopupSurface) {
+    fn unconstrain_popup(&self, _popup: &PopupSurface) {
         // TODO: reimplement
         // let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(popup.clone())) else {
         //     return;

@@ -161,6 +161,44 @@ impl WindowStore {
     }
 }
 
+/// The world-space points where the ray through the pointer-space point `pos` crosses the
+/// camera's near and far planes. `pos` may be outside of the output, the ray is then outside of
+/// the view frustum.
+fn pointer_ray(pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> (Vec3, Vec3) {
+    let inv_viewproj = camera.get_inv_viewproj();
+    let output_pxpoint: Point<f64, Logical> = pos - output_geo.loc.to_f64();
+
+    let x_ndc = 2.0 * output_pxpoint.x / output_geo.size.to_f64().w - 1.0;
+    // pointer space is y-down but NDC is y-up
+    let y_ndc = 1.0 - 2.0 * output_pxpoint.y / output_geo.size.to_f64().h;
+    let ray_near = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, -1.0));
+    let ray_far = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, 1.0));
+    (ray_near, ray_far)
+}
+
+/// Where the ray through the pointer-space point `pos` hits the plane of a window with the given
+/// `model_matrix`, in the window's local coordinates: logical pixels relative to the center of its
+/// geometry, with y up. None if the plane is parallel to the ray or behind the camera.
+///
+/// Unlike `cast_ray_to_window` the plane is infinite, so this keeps working when the pointer is
+/// off the window, e.g. while resizing it.
+// TODO: this assumes a flat window, so other shapes will need their own version
+pub fn pointer_on_window_plane(pos: Point<f64, Logical>,
+                               camera: &Camera,
+                               output_geo: Rectangle<i32, Logical>,
+                               model_matrix: Mat4)
+                               -> Option<Vec2> {
+    let (ray_near, ray_far) = pointer_ray(pos, camera, output_geo);
+    let to_local = model_matrix.inverse();
+    let near = to_local.transform_point3(ray_near);
+    let far = to_local.transform_point3(ray_far);
+
+    // The window is the z = 0 plane in local coordinates
+    let t = near.z / (near.z - far.z);
+    let local = near + (far - near) * t;
+    (t > 0.0 && local.is_finite()).then(|| local.truncate())
+}
+
 /// For a given pixel position in NDC, cast a ray and find where it intersects the window model and 
 /// return the intersection point in *texture* coordinates (i.e. 0-1 spans the window) 
 /// and the normalized distance along the ray ( 0 is near plane and 1 is far plane), 
@@ -172,14 +210,7 @@ fn cast_ray_to_window(pos: Point<f64, Logical>,
                       output_geo: Rectangle<i32, Logical>, 
                       window_entry: &WindowEntry) 
                       -> Option<(Vec2, f32)> {
-    let inv_viewproj = camera.get_inv_viewproj();
-    let output_pxpoint: Point<f64, Logical> = pos - output_geo.loc.to_f64();
-
-    let x_ndc = 2.0 * output_pxpoint.x / output_geo.size.to_f64().w - 1.0;
-    // pointer space is y-down but NDC is y-up
-    let y_ndc = 1.0 - 2.0 * output_pxpoint.y / output_geo.size.to_f64().h;
-    let ray_near = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, -1.0));
-    let ray_far = inv_viewproj.project_point3(Vec3::new(x_ndc as f32, y_ndc as f32, 1.0));
+    let (ray_near, ray_far) = pointer_ray(pos, camera, output_geo);
     let mut ray_dir = ray_far - ray_near;
     let nearfar_length = ray_dir.length();
     ray_dir /= nearfar_length; // normalize the ray direction

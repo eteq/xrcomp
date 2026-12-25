@@ -1,4 +1,4 @@
-//mod grabs;  // TODO: reenable
+mod grabs;
 mod handlers;
 mod input;
 mod compositor_ipc;
