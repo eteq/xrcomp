@@ -89,9 +89,9 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                 pointer.frame(self);
             }
             InputEvent::PointerMotionAbsolute { event, .. } => {
-                let output = self.output_store.outputs().next().unwrap();
-
-                let output_geo = self.output_store.output_geometry(output).unwrap();
+                // There's nothing to be relative to without an output, e.g. the only monitor got unplugged
+                let Some(output_geo) = self.output_store.outputs().next()
+                    .and_then(|output| self.output_store.output_geometry(output)) else { return };
 
                 let pos = event.position_transformed(output_geo.size) + output_geo.loc.to_f64();
 

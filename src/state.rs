@@ -203,9 +203,10 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     }
 
     /// Clamp a logical position so the pointer can never leave the bounding
-    /// box of the all the outputs.
+    /// box of the all the outputs. Does nothing if there are no outputs.
     pub fn clamp_coords(&self, pos: Point<f64, Logical>) -> Point<f64, Logical> {
-        let bbox = self.output_store.output_bbox().unwrap();
+        // e.g. the only monitor got unplugged
+        let Some(bbox) = self.output_store.output_bbox() else { return pos };
         let x_min = bbox.loc.x as f64;
         let y_min = bbox.loc.y as f64;
         // The far edges are exclusive (see `OutputStore::output_at_position`), so stop at the last
