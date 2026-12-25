@@ -4,6 +4,8 @@
 //! enters a MoveSurfaceGrab state.
 
 use crate::state::{Backend, State};
+use crate::window_store::{dragged_window_location, pointer_on_window_plane, pointer_ray};
+use glam::Vec2;
 use smithay::{
     desktop::Window,
     input::pointer::{
@@ -12,14 +14,59 @@ use smithay::{
         GestureSwipeUpdateEvent, GrabStartData as PointerGrabStartData, MotionEvent, PointerGrab,
         PointerInnerHandle, RelativeMotionEvent,
     },
+    output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Point},
 };
 
+/// Drags a window around the origin: it follows the pointer while staying at the same distance and
+/// facing the origin.
 pub struct MoveSurfaceGrab<BackendData: Backend + 'static> {
-    pub start_data: PointerGrabStartData<State<BackendData>>,
-    pub window: Window,
-    pub initial_window_location: Point<i32, Logical>,
+    start_data: PointerGrabStartData<State<BackendData>>,
+    window: Window,
+
+    /// The output the grab started on. Its camera is used for the whole grab, even if the pointer
+    /// moves on to another output, since switching cameras would make the window jump.
+    /// This is the output rather than a copy of its camera, so that panning or config changes during
+    /// the grab are picked up.
+    output: Output,
+    /// The point on the window that was grabbed, in the window's local coordinates.
+    grab_local: Vec2,
+    /// Distance of the window's center from the origin.
+    radius: f32,
+}
+
+impl<BackendData: Backend + 'static> MoveSurfaceGrab<BackendData> {
+    /// Sets up the grab, or returns None if the window can't be moved from where the pointer is.
+    pub fn start(
+        state: &State<BackendData>,
+        start_data: PointerGrabStartData<State<BackendData>>,
+        window: Window,
+    ) -> Option<Self> {
+        let model_matrix = state.window_store.get_entry(&window)?.model.model_matrix;
+        let output = state.output_store.output_at_position(start_data.location)?.clone();
+        let oe = state.output_store.output_entry(&output)?;
+        let grab_local =
+            pointer_on_window_plane(start_data.location, &oe.camera, oe.output_geometry()?, model_matrix)?;
+
+        let radius = model_matrix.w_axis.truncate().length();
+        // There's no direction to face for a window that's at the origin
+        if radius < 1.0 {
+            return None;
+        }
+
+        Some(Self { start_data, window, output, grab_local, radius })
+    }
+
+    fn move_to_pointer(&self, state: &mut State<BackendData>, pos: Point<f64, Logical>) -> Option<()> {
+        let oe = state.output_store.output_entry(&self.output)?;
+        let (ray_near, ray_far) = pointer_ray(pos, &oe.camera, oe.output_geometry()?);
+        let dir = (ray_far - ray_near).try_normalize()?;
+
+        let location = dragged_window_location(self.grab_local, self.radius, dir);
+        state.window_store.get_entry_mut(&self.window)?.model.set_location(location, false);
+        Some(())
+    }
 }
 
 impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for MoveSurfaceGrab<BackendData> {
@@ -33,13 +80,8 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for MoveSur
         // While the grab is active, no client has pointer focus
         handle.motion(data, None, event);
 
-        let delta = event.location - self.start_data.location;
-        let new_location = self.initial_window_location.to_f64() + delta;
-        // Space::map_element(.., activate=true) used to do all three of these.
-        data.window_store
-            .set_plane_location(&self.window, new_location.to_i32_round());
-        //data.window_store.raise(&self.window); // TODO: determine if there's any useful meaning to raising in the 3D context
-        data.window_store.activate(Some(&self.window));
+        // None if the window or output is gone, in which case there's nothing to move
+        let _ = self.move_to_pointer(data, event.location);
     }
 
     fn relative_motion(

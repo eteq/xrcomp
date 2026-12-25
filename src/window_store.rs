@@ -164,7 +164,7 @@ impl WindowStore {
 /// The world-space points where the ray through the pointer-space point `pos` crosses the
 /// camera's near and far planes. `pos` may be outside of the output, the ray is then outside of
 /// the view frustum.
-fn pointer_ray(pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> (Vec3, Vec3) {
+pub fn pointer_ray(pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> (Vec3, Vec3) {
     let inv_viewproj = camera.get_inv_viewproj();
     let output_pxpoint: Point<f64, Logical> = pos - output_geo.loc.to_f64();
 
@@ -197,6 +197,36 @@ pub fn pointer_on_window_plane(pos: Point<f64, Logical>,
     let t = near.z / (near.z - far.z);
     let local = near + (far - near) * t;
     (t > 0.0 && local.is_finite()).then(|| local.truncate())
+}
+
+/// How close to straight up/down `dragged_window_location` lets the center of a window get. Exactly
+/// at the poles there's no way to tell which way is up for a window that faces the origin.
+const MAX_DRAG_PITCH_DEG: f32 = 85.0;
+
+/// Where the center of a window has to be for the point `grab_local` on it to be in the direction
+/// `dir` (normalized) from the origin, for a window that is `radius` away from the origin and faces
+/// it the way `WindowModel::set_location` does without `preserve_orientation`.
+///
+/// `grab_local` is in the window's local coordinates, see `pointer_on_window_plane`.
+// TODO: this assumes that the camera is at the origin. If cameras can move, `dir` has to be the
+// direction to where the pointer's ray hits the sphere the grabbed point is on.
+pub fn dragged_window_location(grab_local: Vec2, radius: f32, dir: Vec3) -> Vec3 {
+    // A window facing the origin without any roll is one straight ahead at (0, 0, -radius) that's
+    // been pitched and then yawed around the origin, so find the angles that take v to dir.
+    let v = grab_local.extend(-radius).normalize();
+
+    // Yaw doesn't change y, so the pitch alone has to get y right
+    let v_elevation = v.y.atan2(-v.z);
+    let rho = v.y.hypot(v.z);
+    let max_pitch = MAX_DRAG_PITCH_DEG.to_radians();
+    let pitch = ((dir.y / rho).clamp(-1.0, 1.0).asin() - v_elevation).clamp(-max_pitch, max_pitch);
+
+    // Then the yaw lines up x and z
+    let pitched_z = -rho * (pitch + v_elevation).cos();
+    let yaw = dir.x.atan2(dir.z) - v.x.atan2(pitched_z);
+
+    Mat4::from_rotation_y(yaw).transform_point3(
+        Mat4::from_rotation_x(pitch).transform_point3(Vec3::new(0.0, 0.0, -radius)))
 }
 
 /// For a given pixel position in NDC, cast a ray and find where it intersects the window model and 

@@ -24,7 +24,7 @@ use smithay::{
 use glam::{Mat4, Vec3};
 
 use crate::{
-    grabs::ResizeSurfaceGrab, // TODO: reenable MoveSurfaceGrab - see grabs/mod.rs
+    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
     state::{Backend, State},
 };
 
@@ -62,25 +62,16 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         surface.send_repositioned(token);
     }
 
-    fn move_request(&mut self, _surface: ToplevelSurface, _seat: wl_seat::WlSeat, _serial: Serial) {
-        // TODO: reimplement
-        // let seat = Seat::from_resource(&seat).unwrap();
-        // let wl_surface = surface.wl_surface();
+    fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        let seat = Seat::from_resource(&seat).unwrap();
+        let wl_surface = surface.wl_surface();
 
-        // if let Some(start_data) = check_grab(&seat, wl_surface, serial) {
-        //     let pointer = seat.get_pointer().unwrap();
+        let Some(start_data) = check_grab(&seat, wl_surface, serial) else { return };
+        let Some(window) = self.window_store.find_toplevel(wl_surface).cloned() else { return };
+        let pointer = seat.get_pointer().unwrap();
 
-        //     let window = self.window_store.find_toplevel(wl_surface).unwrap().clone();
-        //     let initial_window_location = self.window_store.plane_location(&window).unwrap();
-
-        //     let grab = MoveSurfaceGrab {
-        //         start_data,
-        //         window,
-        //         initial_window_location,
-        //     };
-
-        //     pointer.set_grab(self, grab, serial, Focus::Clear);
-        // }
+        let Some(grab) = MoveSurfaceGrab::start(self, start_data, window) else { return };
+        pointer.set_grab(self, grab, serial, Focus::Clear);
     }
 
     fn resize_request(
