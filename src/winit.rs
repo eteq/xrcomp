@@ -13,13 +13,13 @@ use smithay::{
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::{calloop::EventLoop, wayland_server::Display},
-    utils::{Scale, Transform},
+    utils::Transform,
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
 };
 use tracing::{error, info, warn};
 
 use crate::{
-    render_helpers::{CLEAR_COLOR, collect_output_elements},
+    render_helpers::{CLEAR_COLOR, build_output_elements},
     scene_renderer::SceneRenderer,
     state::{Backend, State},
 };
@@ -175,12 +175,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
 
 /// Renders a frame and returns whether anything was damaged and submitted.
 fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
-    let scale = Scale::from(output.current_scale().fractional_scale());
-    let cursor_pos = state
-        .pointer()
-        .current_location()
-        .to_physical(scale)
-        .to_i32_round();
+    let pointer_loc = state.pointer().current_location();
 
     let WinitData {
         backend,
@@ -192,20 +187,22 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
     // EGL only reports the buffer age of the surface that is current. The window surface
     // stays current from the previous frame unless something since then rendered into a
     // texture or imported a buffer (which leaves the context current without a surface,
-    // as `scene_renderer.prepare` below does), so query it first and fall back to a full redraw.
+    // as `build_output_elements` below does), so query it first and fall back to a full redraw.
     let age = if backend.egl_surface().is_current() {
         backend.buffer_age().unwrap_or(0)
     } else {
         0
     };
 
-    let cursor_element = state.cursor.build_render_element(cursor_pos, scale);
-    let scene_element = scene_renderer.prepare(
-            backend.renderer(),
-            &state.output_store,
-            &state.window_store,
-            &output);
-    let elements = collect_output_elements(cursor_element, scene_element);
+    let elements = build_output_elements(
+        backend.renderer(),
+        scene_renderer,
+        &state.output_store,
+        &state.window_store,
+        &state.cursor,
+        pointer_loc,
+        output,
+    );
 
     let render_res = {
         let (renderer, mut fb) = match backend.bind() {

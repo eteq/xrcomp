@@ -16,13 +16,13 @@ use smithay::{
     },
     output::{Mode, Output, PhysicalProperties, Subpixel},
     reexports::{calloop::EventLoop, gbm, wayland_server::Display},
-    utils::{DeviceFd, Scale},
+    utils::DeviceFd,
     wayland::dmabuf::{DmabufFeedbackBuilder, DmabufGlobal, DmabufHandler, DmabufState, ImportNotifier},
 };
 use tracing::{error, info, warn};
 
 use crate::{
-    render_helpers::{CLEAR_COLOR, collect_output_elements},
+    render_helpers::{CLEAR_COLOR, build_output_elements},
     scene_renderer::SceneRenderer,
     state::{Backend, State},
 };
@@ -185,20 +185,19 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
 
 /// Renders a frame and returns whether it was submitted successfully.
 fn render_frame(state: &mut State<X11Data>, output: &Output) -> bool {
-    let scale = Scale::from(output.current_scale().fractional_scale());
-    let cursor_pos = state
-        .pointer()
-        .current_location()
-        .to_physical(scale)
-        .to_i32_round();
+    let pointer_loc = state.pointer().current_location();
 
     let backend_data = &mut state.backend_data;
 
-    let scene_element = backend_data.scene_renderer.prepare(
-            &mut backend_data.renderer,
-            &state.output_store,
-            &state.window_store,
-            &output);
+    let elements = build_output_elements(
+        &mut backend_data.renderer,
+        &mut backend_data.scene_renderer,
+        &state.output_store,
+        &state.window_store,
+        &state.cursor,
+        pointer_loc,
+        output,
+    );
 
     let (mut buffer, age) = match backend_data.surface.buffer() {
         Ok(b) => b,
@@ -214,10 +213,6 @@ fn render_frame(state: &mut State<X11Data>, output: &Output) -> bool {
             return false;
         }
     };
-
-    let cursor_element = state.cursor.build_render_element(cursor_pos, scale);
-
-    let elements = collect_output_elements(cursor_element, scene_element);
 
     let render_res = backend_data.damage_tracker.render_output(
         &mut backend_data.renderer,

@@ -46,7 +46,7 @@ use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 use tracing::{error, info, warn};
 
 use crate::{
-    render_helpers::{CLEAR_COLOR, OutputElement, collect_output_elements, output_scale},
+    render_helpers::{CLEAR_COLOR, OutputElement, build_output_elements},
     scene_renderer::SceneRenderer,
     state::{Backend, State},
 };
@@ -379,32 +379,22 @@ impl State<UdevData> {
     }
 
     fn render_surface(&mut self, crtc: crtc::Handle) {
-        let Some(surface) = self.backend_data.surfaces.get_mut(&crtc) else {
+        let Some(surface) = self.backend_data.surfaces.get(&crtc) else {
             return;
         };
         let output = surface.output.clone();
-        let scale = output_scale(&output);
-        // The pointer lives in the pointer space shared by all outputs, but elements are drawn
-        // relative to this output's top-left.
-        let output_loc = self
-            .output_store
-            .output_geometry(&output)
-            .map(|geo| geo.loc)
-            .unwrap_or_default();
-        let cursor_pos = (self.pointer().current_location() - output_loc.to_f64())
-            .to_physical(scale)
-            .to_i32_round();
-        let cursor_element = self
-            .cursor
-            .build_render_element(cursor_pos, scale);
+        let pointer_loc = self.pointer().current_location();
 
         let backend = &mut self.backend_data;
-        let scene_element = backend.scene_renderer.prepare(
+        let elements = build_output_elements(
             &mut backend.renderer,
+            &mut backend.scene_renderer,
             &self.output_store,
             &self.window_store,
-            &output);
-        let elements = collect_output_elements(cursor_element, scene_element);
+            &self.cursor,
+            pointer_loc,
+            &output,
+        );
 
         let Some(surface) = self.backend_data.surfaces.get_mut(&crtc) else {
             return;

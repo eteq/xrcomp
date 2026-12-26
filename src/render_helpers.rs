@@ -12,9 +12,13 @@ use smithay::{
         glow::GlowRenderer,
     },
     output::Output,
-    utils::{Physical, Point},
+    utils::{Logical, Physical, Point},
 };
-use crate::scene_renderer::SceneElement;
+use crate::{
+    output_store::OutputStore,
+    scene_renderer::{SceneElement, SceneRenderer},
+    window_store::WindowStore,
+};
 
 pub const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.1, 1.0);
 
@@ -27,11 +31,35 @@ smithay::backend::renderer::element::render_elements! {
     Cursor=SolidColorRenderElement,
 }
 
-/// The elements for one output frame, front to back: the cursor on top of the scene.
-pub fn collect_output_elements(
-    cursor: SolidColorRenderElement,
-    scene: Option<SceneElement>,
+/// Builds the elements for one output frame, front to back: the cursor on top of the scene.
+///
+/// `pointer_loc` is in the pointer space shared by all outputs.
+///
+/// Must be called outside of a frame and before binding the output's framebuffer, since it
+/// renders into the window textures. That can also leave the output's EGL surface no longer
+/// current, so a backend that needs the surface's buffer age has to query it before this.
+pub fn build_output_elements(
+    renderer: &mut GlowRenderer,
+    scene_renderer: &mut SceneRenderer,
+    output_store: &OutputStore,
+    window_store: &WindowStore,
+    cursor: &Cursor,
+    pointer_loc: Point<f64, Logical>,
+    output: &Output,
 ) -> Vec<OutputElement> {
+    let scale = output_scale(output);
+    // Elements are drawn relative to this output's top-left.
+    let output_loc = output_store
+        .output_geometry(output)
+        .map(|geo| geo.loc)
+        .unwrap_or_default();
+    let cursor_pos = (pointer_loc - output_loc.to_f64())
+        .to_physical(scale)
+        .to_i32_round();
+
+    let cursor = cursor.build_render_element(cursor_pos, scale);
+    let scene = scene_renderer.prepare(renderer, output_store, window_store, output);
+
     std::iter::once(OutputElement::Cursor(cursor))
         .chain(scene.map(OutputElement::Scene))
         .collect()
@@ -85,8 +113,6 @@ impl Default for Cursor {
     }
 }
 
-// not all backends use this so we supress the unused warning
-#[allow(dead_code)]
-pub fn output_scale(output: &Output) -> smithay::utils::Scale<f64> {
+fn output_scale(output: &Output) -> smithay::utils::Scale<f64> {
     smithay::utils::Scale::from(output.current_scale().fractional_scale())
 }
