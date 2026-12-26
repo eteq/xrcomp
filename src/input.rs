@@ -267,10 +267,9 @@ pub enum PanDirection {
     Down,
 }
 
-fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, degs: f64) -> Result<(), ()> {
+fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, rads: f64) -> Result<(), ()> {
     if let Some(output) = state.get_focused_output() {
         if let Some(oe) = state.output_store.output_entry_mut(&output) {
-            let rads = degs.to_radians();
             match direction {
                 PanDirection::Left => { oe.camera.yaw(-rads as f32); },
                 PanDirection::Right => { oe.camera.yaw(rads as f32); },

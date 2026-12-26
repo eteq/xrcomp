@@ -39,7 +39,7 @@ impl Default for XrcompConfig {
             quit_compositor_key_timeout_ms: 1000,
             cursor_size: 10,
             pan_scaling: std::f64::consts::TAU, // tau=2pi
-            pan_step_fraction: 0.02,
+            pan_step_fraction: 0.01,
             cursor_color: String::from("#E64C1AFF"),
             focal_length_pixels: 1000.0,
             far_to_focal_ratio: 100.0,

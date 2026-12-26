@@ -46,7 +46,7 @@ impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
             let xrad = delta_x * self.pan_scaling;
             let yrad = delta_y * self.pan_scaling;
             oe.camera.yaw(xrad as f32);
-            oe.camera.pitch(yrad as f32);
+            oe.camera.pitch(-yrad as f32);
         }
     }
 
