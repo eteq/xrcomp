@@ -2,22 +2,27 @@ These are an ongoing incomplete and non-exclusiuve list of known items necessary
 
 
 - [x] Change to config-file-mainly instead of ipc for relevant state
-- [ ] Arrangement modes - start with only none and 3d flat
-- [ ] Implement 3d window arrangement - units are "native window/client pixels"
-- [ ] Focal plane and convergence plane and eyesep options
-- [ ] Implement stereo SBS rendering
-- [ ] 3d hit-detection/ray casting
-- [ ] Eliminate `Surface<Window>` in input stack
-- [ ] eliminate none rendering
-- [ ] Implement glasses-based orientation tracking
-- [ ] Grab-and-Move window
-- [ ] Window resize
-- [ ] Status text
-- [ ] Cursor options?
-- [ ] 3d curved rendering
-- [ ] 2d flat rendering (might be a sub-type of 3d flat?)
+- [x] Arrangement modes - start with only none and 3d flat
+- [x] Implement 3d window arrangement - units are "native window/client pixels"
+- [x] Focal plane and convergence plane and eyesep options
+- [x] 3d hit-detection/ray casting
+- [x] Eliminate `Surface<Window>` in input stack
+- [x] eliminate none rendering
+- [x] Grab-and-Move window
+- [x] Window resize
+- [x] auto config-updating/saving
+- [ ] Status highlights
 - [ ] Full Screen rendering
-- [ ] auto config-updating/saving?
-- [ ] tiling?
-- [ ] Implement alternative stereo approaches?
+- [ ] tiling
+- [ ] Implement stereo SBS rendering
+- [ ] Implement glasses-based orientation tracking
+- [ ] Cursor options?
 - [ ] static low-motion mode w/ only-damaged buffer updates? (depends on performance targets for alpha)
+- [ ] Implement alternative stereo approaches?
+- [ ] 3d curved rendering?
+
+
+Eliminated due to deciding not relevant
+
+- ~2d flat rendering (might be a sub-type of 3d flat?)?~
+- ~Status text~
