@@ -77,6 +77,10 @@ impl Backend for UdevData {
     fn seat_name(&self) -> String {
         self.session.seat()
     }
+
+    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer) {
+        (&mut self.renderer, &mut self.scene_renderer)
+    }
 }
 
 impl DmabufHandler for State<UdevData> {
@@ -383,18 +387,8 @@ impl State<UdevData> {
             return;
         };
         let output = surface.output.clone();
-        let pointer_loc = self.pointer().current_location();
 
-        let backend = &mut self.backend_data;
-        let elements = build_output_elements(
-            &mut backend.renderer,
-            &mut backend.scene_renderer,
-            &self.output_store,
-            &self.window_store,
-            &self.cursor,
-            pointer_loc,
-            &output,
-        );
+        let elements = build_output_elements(self, &output);
 
         let Some(surface) = self.backend_data.surfaces.get_mut(&crtc) else {
             return;

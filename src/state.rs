@@ -1,6 +1,7 @@
 use std::{ffi::OsString, sync::Arc, time::Instant, mem, error};
 
 use smithay::{
+    backend::renderer::glow::GlowRenderer,
     desktop::{PopupManager, Window, space::SpaceElement}, input::{Seat, SeatState, pointer::PointerHandle}, 
     output::Output,
     reexports::{
@@ -22,6 +23,7 @@ use smithay::{
 use tracing::{info, warn};
 
 use crate::render::Cursor;
+use crate::scene_renderer::SceneRenderer;
 use crate::compositor_ipc::init_ipc_listener;
 use crate::window_store::WindowStore;
 use crate::output_store::OutputStore;
@@ -36,6 +38,10 @@ use xrcomp::conf;
 /// instead of being duplicated per backend.
 pub trait Backend {
     fn seat_name(&self) -> String;
+
+    /// The renderer and the scene renderer. Returned together because they are used at the same
+    /// time, which the borrow checker wouldn't allow with a separate `&mut self` method for each.
+    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer);
 }
 
 pub struct State<BackendData: Backend + 'static> {

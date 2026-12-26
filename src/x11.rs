@@ -42,6 +42,10 @@ impl Backend for X11Data {
     fn seat_name(&self) -> String {
         "x11".to_owned()
     }
+
+    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer) {
+        (&mut self.renderer, &mut self.scene_renderer)
+    }
 }
 
 impl DmabufHandler for State<X11Data> {
@@ -185,20 +189,9 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
 
 /// Renders a frame and returns whether it was submitted successfully.
 fn render_frame(state: &mut State<X11Data>, output: &Output) -> bool {
-    let pointer_loc = state.pointer().current_location();
+    let elements = build_output_elements(state, output);
 
     let backend_data = &mut state.backend_data;
-
-    let elements = build_output_elements(
-        &mut backend_data.renderer,
-        &mut backend_data.scene_renderer,
-        &state.output_store,
-        &state.window_store,
-        &state.cursor,
-        pointer_loc,
-        output,
-    );
-
     let (mut buffer, age) = match backend_data.surface.buffer() {
         Ok(b) => b,
         Err(err) => {

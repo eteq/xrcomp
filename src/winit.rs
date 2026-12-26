@@ -38,6 +38,10 @@ impl Backend for WinitData {
     fn seat_name(&self) -> String {
         "winit".to_owned()
     }
+
+    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer) {
+        (self.backend.renderer(), &mut self.scene_renderer)
+    }
 }
 
 impl DmabufHandler for State<WinitData> {
@@ -175,14 +179,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
 
 /// Renders a frame and returns whether anything was damaged and submitted.
 fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
-    let pointer_loc = state.pointer().current_location();
-
-    let WinitData {
-        backend,
-        damage_tracker,
-        scene_renderer,
-        ..
-    } = &mut state.backend_data;
+    let backend = &mut state.backend_data.backend;
 
     // EGL only reports the buffer age of the surface that is current. The window surface
     // stays current from the previous frame unless something since then rendered into a
@@ -194,18 +191,10 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
         0
     };
 
-    let elements = build_output_elements(
-        backend.renderer(),
-        scene_renderer,
-        &state.output_store,
-        &state.window_store,
-        &state.cursor,
-        pointer_loc,
-        output,
-    );
+    let elements = build_output_elements(state, output);
 
     let render_res = {
-        let (renderer, mut fb) = match backend.bind() {
+        let (renderer, mut fb) = match state.backend_data.backend.bind() {
             Ok(bound) => bound,
             Err(err) => {
                 error!("Error while binding winit backend: {}", err);
@@ -213,13 +202,16 @@ fn render_frame(state: &mut State<WinitData>, output: &Output) -> bool {
             }
         };
 
-        damage_tracker.render_output(renderer, &mut fb, age, &elements, CLEAR_COLOR)
+        state
+            .backend_data
+            .damage_tracker
+            .render_output(renderer, &mut fb, age, &elements, CLEAR_COLOR)
     };
 
     match render_res {
         Ok(res) => {
             let rendered = if let Some(damage) = res.damage {
-                if let Err(err) = backend.submit(Some(damage)) {
+                if let Err(err) = state.backend_data.backend.submit(Some(damage)) {
                     warn!("Failed to submit buffer: {}", err);
                 }
                 true

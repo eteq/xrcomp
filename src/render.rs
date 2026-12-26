@@ -15,12 +15,11 @@ use smithay::{
         glow::GlowRenderer,
     },
     output::Output,
-    utils::{Logical, Physical, Point},
+    utils::{Physical, Point},
 };
 use crate::{
-    output_store::OutputStore,
-    scene_renderer::{SceneElement, SceneRenderer},
-    window_store::WindowStore,
+    scene_renderer::SceneElement,
+    state::{Backend, State},
 };
 
 pub const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.1, 1.0);
@@ -36,20 +35,21 @@ smithay::backend::renderer::element::render_elements! {
 
 /// Builds the elements for one output frame, front to back: the cursor on top of the scene.
 ///
-/// `pointer_loc` is in the pointer space shared by all outputs.
-///
 /// Must be called outside of a frame and before binding the output's framebuffer, since it
 /// renders into the window textures. That can also leave the output's EGL surface no longer
 /// current, so a backend that needs the surface's buffer age has to query it before this.
-pub fn build_output_elements(
-    renderer: &mut GlowRenderer,
-    scene_renderer: &mut SceneRenderer,
-    output_store: &OutputStore,
-    window_store: &WindowStore,
-    cursor: &Cursor,
-    pointer_loc: Point<f64, Logical>,
+pub fn build_output_elements<BackendData: Backend + 'static>(
+    state: &mut State<BackendData>,
     output: &Output,
 ) -> Vec<OutputElement> {
+    // In the pointer space shared by all outputs.
+    let pointer_loc = state.pointer().current_location();
+
+    // This only borrows `backend_data`, so the other fields of the state are still available.
+    let (renderer, scene_renderer) = state.backend_data.renderers();
+    let output_store = &state.output_store;
+    let window_store = &state.window_store;
+    let cursor = &state.cursor;
     let scale = smithay::utils::Scale::from(output.current_scale().fractional_scale());
     // Elements are drawn relative to this output's top-left.
     let output_loc = output_store
