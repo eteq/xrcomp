@@ -20,7 +20,7 @@ use smithay::{
     },
     utils::{Logical, Point},
 };
-use tracing::{info, warn};
+use tracing::{info, warn, error};
 
 use crate::render::Cursor;
 use crate::scene_renderer::SceneRenderer;
@@ -94,7 +94,13 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     ) -> Self {
         let start_time = Instant::now();
 
-        let config = conf::load_config().expect("Failed to load configuration");
+        let config = match conf::load_config() {
+            Ok(cfg) => cfg,
+            Err(e) => {
+                error!("Failed to load config, using default version.  Loading error: {:?}", e);
+                conf::XrcompConfig::default()
+            }
+        };
 
         let dh = display.handle();
 
