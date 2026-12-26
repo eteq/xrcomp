@@ -1,7 +1,8 @@
 //! Decides what goes into each output's frame, for all backends.
 //!
-//! [`build_output_elements`] puts together the 3D scene (see `scene_renderer.rs`) and the
-//! cursor; the backends then only have to draw the result to their output.
+//! [`build_output_elements`] puts together the 3D scene (see `scene_renderer.rs`), the
+//! edge glow when it is active (see `edge_glow.rs`) and the cursor; the backends then only
+//! have to draw the result to their output.
 //!
 //! xrcomp does not render a themed/client cursor image; it just draws a
 //! small solid-colored square at the pointer location so there is visual
@@ -12,6 +13,7 @@ use smithay::{
     backend::renderer::{
         Color32F,
         element::{Kind, solid::SolidColorRenderElement},
+        gles::element::PixelShaderElement,
         glow::GlowRenderer,
     },
     output::Output,
@@ -25,15 +27,17 @@ use crate::{
 pub const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.1, 1.0);
 
 // The set of render elements used for all backends: the 3D scene (see `scene_renderer.rs`), which
-// draws every window, plus our software cursor square. All backends only ever use
+// draws every window, plus the status glow and our software cursor square. All backends only ever use
 // `GlowRenderer`, so this is tied to that concrete type rather than being generic.
 smithay::backend::renderer::element::render_elements! {
     pub OutputElement<=GlowRenderer>;
     Scene=SceneElement,
+    StatusGlow=PixelShaderElement,
     Cursor=SolidColorRenderElement,
 }
 
-/// Builds the elements for one output frame, front to back: the cursor on top of the scene.
+/// Builds the elements for one output frame, front to back: the cursor, then the status glow
+/// if it is active, then the scene.
 ///
 /// Must be called outside of a frame and before binding the output's framebuffer, since it
 /// renders into the window textures. That can also leave the output's EGL surface no longer
@@ -45,8 +49,10 @@ pub fn build_output_elements<BackendData: Backend + 'static>(
     // In the pointer space shared by all outputs.
     let pointer_loc = state.pointer().current_location();
 
+    let status_glow_color = state.status_glow_color();
+
     // This only borrows `backend_data`, so the other fields of the state are still available.
-    let (renderer, scene_renderer) = state.backend_data.renderers();
+    let (renderer, scene_renderer, status_glow) = state.backend_data.renderers();
     let output_store = &state.output_store;
     let window_store = &state.window_store;
     let cursor = &state.cursor;
@@ -61,11 +67,17 @@ pub fn build_output_elements<BackendData: Backend + 'static>(
         .to_i32_round();
 
     let cursor = cursor.build_render_element(cursor_pos, scale);
+    let glow = status_glow.prepare(status_glow_color, state.config.status_glow_width, output_store, output);
     let scene = scene_renderer.prepare(renderer, output_store, window_store, output);
 
-    std::iter::once(OutputElement::Cursor(cursor))
-        .chain(scene.map(OutputElement::Scene))
-        .collect()
+    let mut elements = vec![OutputElement::Cursor(cursor)];
+    if let Some(glow) = glow {
+        elements.push(OutputElement::StatusGlow(glow));
+    }
+    if let Some(scene) = scene {
+        elements.push(OutputElement::Scene(scene));
+    }
+    elements
 }
 
 pub struct Cursor {

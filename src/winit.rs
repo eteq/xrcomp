@@ -21,6 +21,7 @@ use tracing::{error, info, warn};
 use crate::{
     render::{CLEAR_COLOR, build_output_elements},
     scene_renderer::SceneRenderer,
+    status_glow::StatusGlow,
     state::{Backend, State},
 };
 
@@ -32,6 +33,7 @@ pub struct WinitData {
     dmabuf_state: DmabufState,
     _dmabuf_global: DmabufGlobal,
     scene_renderer: SceneRenderer,
+    status_glow: StatusGlow,
 }
 
 impl Backend for WinitData {
@@ -39,8 +41,8 @@ impl Backend for WinitData {
         "winit".to_owned()
     }
 
-    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer) {
-        (self.backend.renderer(), &mut self.scene_renderer)
+    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer, &mut StatusGlow) {
+        (self.backend.renderer(), &mut self.scene_renderer, &mut self.status_glow)
     }
 }
 
@@ -125,6 +127,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
     let damage_tracker = OutputDamageTracker::from_output(&output);
 
     let scene_renderer = SceneRenderer::new(backend.renderer()).expect("Failed to set up scene renderer");
+    let status_glow = StatusGlow::new(backend.renderer()).expect("Failed to set up status glow");
 
     let data = WinitData {
         backend,
@@ -132,6 +135,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
         dmabuf_state,
         _dmabuf_global: dmabuf_global,
         scene_renderer,
+        status_glow,
     };
 
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);

@@ -1,7 +1,7 @@
 use std::{ffi::OsString, sync::Arc, time::Instant, mem, error};
 
 use smithay::{
-    backend::renderer::glow::GlowRenderer,
+    backend::renderer::{glow::GlowRenderer, Color32F},
     desktop::{PopupManager, Window, space::SpaceElement}, input::{Seat, SeatState, pointer::PointerHandle}, 
     output::Output,
     reexports::{
@@ -24,9 +24,11 @@ use tracing::{info, warn};
 
 use crate::render::Cursor;
 use crate::scene_renderer::SceneRenderer;
+use crate::status_glow::StatusGlow;
 use crate::compositor_ipc::init_ipc_listener;
 use crate::window_store::WindowStore;
 use crate::output_store::OutputStore;
+use crate::grabs::camera_grab::is_pointer_camera_panning;
 
 use xrcomp::ipc::get_first_free_default_socket_name;
 use xrcomp::conf;
@@ -39,9 +41,10 @@ use xrcomp::conf;
 pub trait Backend {
     fn seat_name(&self) -> String;
 
-    /// The renderer and the scene renderer. Returned together because they are used at the same
-    /// time, which the borrow checker wouldn't allow with a separate `&mut self` method for each.
-    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer);
+    /// The renderer, the scene renderer and the edge glow. Returned together because they are
+    /// used at the same time, which the borrow checker wouldn't allow with a separate `&mut self`
+    /// method for each.
+    fn renderers(&mut self) -> (&mut GlowRenderer, &mut SceneRenderer, &mut StatusGlow);
 }
 
 pub struct State<BackendData: Backend + 'static> {
@@ -325,6 +328,16 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             window.output_leave(output);
         }
         self.output_store.remove_output(output);
+    }
+
+    /// What color to draw the glow around the edge of the outputs (see `status_glow.rs`).
+    /// None if the glow should not be drawn.
+    pub fn status_glow_color(&self) -> Option<Color32F> {
+        if is_pointer_camera_panning(&self.pointer()) {
+            let color = csscolorparser::parse(&self.config.camera_pan_status_color).expect("Invalid camera_pan_status_color");
+            return Some(color.to_linear_rgba().into());
+        }
+        None
     }
 
 }

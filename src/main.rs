@@ -5,6 +5,7 @@ mod compositor_ipc;
 mod render;
 mod scene_renderer;
 mod state;
+mod status_glow;
 mod window_store;
 mod output_store;
 

@@ -201,3 +201,8 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for CameraP
     }
 }
     
+pub fn is_pointer_camera_panning<B: Backend + 'static>(pointer: &PointerHandle<State<B>>) -> bool {
+    pointer
+    .with_grab(|_, g| g.is::<CameraPanGrab<B>>())
+    .unwrap_or(false)
+}
