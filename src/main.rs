@@ -2,7 +2,7 @@ mod grabs;
 mod handlers;
 mod input;
 mod compositor_ipc;
-mod render_helpers;
+mod render;
 mod scene_renderer;
 mod state;
 mod window_store;

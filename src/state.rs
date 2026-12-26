@@ -21,7 +21,7 @@ use smithay::{
 };
 use tracing::{info, warn};
 
-use crate::render_helpers::Cursor;
+use crate::render::Cursor;
 use crate::compositor_ipc::init_ipc_listener;
 use crate::window_store::WindowStore;
 use crate::output_store::OutputStore;

@@ -19,7 +19,7 @@ use smithay::{
 use tracing::{error, info, warn};
 
 use crate::{
-    render_helpers::{CLEAR_COLOR, build_output_elements},
+    render::{CLEAR_COLOR, build_output_elements},
     scene_renderer::SceneRenderer,
     state::{Backend, State},
 };

@@ -46,7 +46,7 @@ use smithay_drm_extras::drm_scanner::{DrmScanEvent, DrmScanner};
 use tracing::{error, info, warn};
 
 use crate::{
-    render_helpers::{CLEAR_COLOR, OutputElement, build_output_elements},
+    render::{CLEAR_COLOR, OutputElement, build_output_elements},
     scene_renderer::SceneRenderer,
     state::{Backend, State},
 };

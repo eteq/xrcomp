@@ -1,4 +1,7 @@
-//! Shared rendering helpers used by all backends.
+//! Decides what goes into each output's frame, for all backends.
+//!
+//! [`build_output_elements`] puts together the 3D scene (see `scene_renderer.rs`) and the
+//! cursor; the backends then only have to draw the result to their output.
 //!
 //! xrcomp does not render a themed/client cursor image; it just draws a
 //! small solid-colored square at the pointer location so there is visual
@@ -22,7 +25,7 @@ use crate::{
 
 pub const CLEAR_COLOR: Color32F = Color32F::new(0.1, 0.1, 0.1, 1.0);
 
-// The set of render elements used for all backends: the 3D scene (see `scene.rs`), which
+// The set of render elements used for all backends: the 3D scene (see `scene_renderer.rs`), which
 // draws every window, plus our software cursor square. All backends only ever use
 // `GlowRenderer`, so this is tied to that concrete type rather than being generic.
 smithay::backend::renderer::element::render_elements! {
