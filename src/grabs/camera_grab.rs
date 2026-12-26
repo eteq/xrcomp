@@ -43,10 +43,14 @@ impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
     /// `delta_x` and `delta_y` are the normalized movement deltas relative to the output size.
     fn do_pan(&self, state: &mut State<BackendData>, delta_x: f64, delta_y: f64) {
         if let Some(oe) = state.output_store.output_entry_mut(&self.output) {
-            let xrad = delta_x * self.pan_scaling;
-            let yrad = delta_y * self.pan_scaling;
+            let mut xrad = -delta_x * self.pan_scaling;
+            let mut yrad = delta_y * self.pan_scaling;
+            if state.config.invert_camera_pan {
+                xrad *= -1.0;
+                yrad *= -1.0;
+            }
             oe.camera.yaw(xrad as f32);
-            oe.camera.pitch(-yrad as f32);
+            oe.camera.pitch(yrad as f32);
         }
     }
 

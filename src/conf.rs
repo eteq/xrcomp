@@ -17,6 +17,7 @@ pub struct XrcompConfig {
     pub camera_pan_grab_key: char,
     pub pan_scaling: f64,
     pub pan_step_fraction: f64,
+    pub invert_camera_pan: bool,
     pub cursor_size: u32,
     pub cursor_color: String,
     pub camera_pan_status_color: String,
@@ -39,6 +40,7 @@ impl Default for XrcompConfig {
             pan_down_key: 's',
             camera_pan_grab_key: 'c',
             quit_compositor_key_timeout_ms: 1000,
+            invert_camera_pan: false,
             cursor_size: 10,
             pan_scaling: std::f64::consts::TAU, // tau=2pi
             pan_step_fraction: 0.01,
