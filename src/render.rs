@@ -50,7 +50,7 @@ pub fn build_output_elements(
     pointer_loc: Point<f64, Logical>,
     output: &Output,
 ) -> Vec<OutputElement> {
-    let scale = output_scale(output);
+    let scale = smithay::utils::Scale::from(output.current_scale().fractional_scale());
     // Elements are drawn relative to this output's top-left.
     let output_loc = output_store
         .output_geometry(output)
@@ -114,8 +114,4 @@ impl Default for Cursor {
     fn default() -> Self {
         Self::new()
     }
-}
-
-fn output_scale(output: &Output) -> smithay::utils::Scale<f64> {
-    smithay::utils::Scale::from(output.current_scale().fractional_scale())
 }
