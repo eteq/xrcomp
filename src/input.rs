@@ -5,12 +5,15 @@ use smithay::{
         AbsolutePositionEvent, Axis, AxisSource, ButtonState, Event, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerAxisEvent, PointerButtonEvent, PointerMotionEvent,
     }, input::{
         keyboard::{FilterResult, Keysym},
-        pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent},
+        pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent, Focus},
     },
     utils::{SERIAL_COUNTER, Serial},
 };
 
-use crate::state::{Backend, State};
+use crate::{
+    state::{Backend, State},
+    grabs::CameraPanGrab,
+};
 use xrcomp::ipc::CompositorAction;
 
 impl<BackendData: Backend + 'static> State<BackendData> {
@@ -43,6 +46,8 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                                 FilterResult::Intercept(CompositorAction::PanUp)
                             } else if handle.raw_syms().contains(&Keysym::from_char(state.config.pan_down_key)) {
                                 FilterResult::Intercept(CompositorAction::PanDown)
+                            } else if handle.raw_syms().contains(&Keysym::from_char(state.config.camera_pan_grab_key)) {
+                                FilterResult::Intercept(CompositorAction::CameraPanGrab)
                             } else {
                                 FilterResult::Forward
                             }
@@ -218,10 +223,11 @@ pub fn do_compositor_action<B: Backend>(action: &CompositorAction, state: &mut S
             let res = state.reload_config();
             if res.is_ok() { Ok(()) } else { Err(()) }  
          },
-        CompositorAction::PanLeft => { pan_camera_vp(state, PanDirection::Left, state.config.pan_step_deg) },
-        CompositorAction::PanRight => { pan_camera_vp(state, PanDirection::Right, state.config.pan_step_deg) },
-        CompositorAction::PanUp => { pan_camera_vp(state, PanDirection::Up, state.config.pan_step_deg) },
-        CompositorAction::PanDown => { pan_camera_vp(state, PanDirection::Down, state.config.pan_step_deg) },
+        CompositorAction::PanLeft => { pan_camera_vp(state, PanDirection::Left, state.config.pan_scaling * state.config.pan_step_fraction) },
+        CompositorAction::PanRight => { pan_camera_vp(state, PanDirection::Right, state.config.pan_scaling * state.config.pan_step_fraction) },
+        CompositorAction::PanUp => { pan_camera_vp(state, PanDirection::Up, state.config.pan_scaling * state.config.pan_step_fraction) },
+        CompositorAction::PanDown => { pan_camera_vp(state, PanDirection::Down, state.config.pan_scaling * state.config.pan_step_fraction) },
+        CompositorAction::CameraPanGrab => { camera_pan_grab(state) },
     }
 }
 
@@ -261,18 +267,31 @@ pub enum PanDirection {
     Down,
 }
 
-fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, degs: f32) -> Result<(), ()> {
+fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, degs: f64) -> Result<(), ()> {
     if let Some(output) = state.get_focused_output() {
         if let Some(oe) = state.output_store.output_entry_mut(&output) {
             let rads = degs.to_radians();
             match direction {
-                PanDirection::Left => { oe.camera.yaw(-rads); },
-                PanDirection::Right => { oe.camera.yaw(rads); },
-                PanDirection::Up => { oe.camera.pitch(rads); },
-                PanDirection::Down => { oe.camera.pitch(-rads); },
+                PanDirection::Left => { oe.camera.yaw(-rads as f32); },
+                PanDirection::Right => { oe.camera.yaw(rads as f32); },
+                PanDirection::Up => { oe.camera.pitch(rads as f32); },
+                PanDirection::Down => { oe.camera.pitch(-rads as f32); },
             }
             return Ok(());
         }
+    }
+    Err(())
+}
+
+fn camera_pan_grab<B: Backend>(state: &mut State<B>) -> Result<(), ()> {
+    if let Some(output) = state.get_focused_output() {
+        let pointer = state.pointer();
+
+        if let Some(grab) = CameraPanGrab::start(&pointer, output, state.config.pan_scaling) {
+            let serial = SERIAL_COUNTER.next_serial();
+            pointer.set_grab(state, grab, serial, Focus::Clear);
+            return Ok(());
+        };
     }
     Err(())
 }

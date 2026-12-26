@@ -3,3 +3,6 @@ pub use move_grab::MoveSurfaceGrab;
 
 pub mod resize_grab;
 pub use resize_grab::ResizeSurfaceGrab;
+
+pub mod camera_grab;
+pub use camera_grab::CameraPanGrab;

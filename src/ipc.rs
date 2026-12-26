@@ -83,4 +83,5 @@ pub enum CompositorAction {
     PanRight,
     PanUp,
     PanDown,
+    CameraPanGrab,
 }
