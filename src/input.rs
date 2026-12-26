@@ -106,12 +106,28 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
                 let under = self.surface_under(pos);
 
+                // The nested backends never send relative motion, so work it out for the grabs that
+                // need it. This can't use the pointer's location, since a grab may hold that still.
+                let delta = self.last_absolute_pos.replace(pos)
+                    .map(|last| pos - last)
+                    .unwrap_or_default();
+
                 pointer.motion(
                     self,
-                    under,
+                    under.clone(),
                     &MotionEvent {
                         location: pos,
                         serial,
+                        time: event.time(),
+                    },
+                );
+                pointer.relative_motion(
+                    self,
+                    under,
+                    &RelativeMotionEvent {
+                        delta,
+                        // The host only gives us the accelerated motion
+                        delta_unaccel: delta,
                         time: event.time(),
                     },
                 );

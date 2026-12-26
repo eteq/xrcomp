@@ -63,6 +63,9 @@ pub struct State<BackendData: Backend + 'static> {
     pub data_device_state: DataDeviceState,
 
     pub seat: Seat<Self>,
+    /// Last position reported by an absolute pointer device, for working out relative motion.
+    /// Unlike the pointer's location this keeps updating while a grab holds the pointer still.
+    pub last_absolute_pos: Option<Point<f64, Logical>>,
 
     pub cursor: Cursor,
 
@@ -153,6 +156,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             data_device_state,
 
             seat,
+            last_absolute_pos: None,
 
             cursor,
 
