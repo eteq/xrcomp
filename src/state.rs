@@ -243,8 +243,8 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         let new_config = conf::load_config()?;
         match self.update_config(new_config) {
             Ok(_) => {
-                // The cameras read the config file themselves, so only do this once it's been accepted
-                self.output_store.update_all_camera_projs();
+                // Uses self.config, so only do this once the new config has been accepted
+                self.output_store.update_all_camera_projs(&self.config);
                 Ok(())
             }
             Err(mut errs) => Err(errs.remove(0)) // just return the first

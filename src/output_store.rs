@@ -10,7 +10,7 @@ use glam::{Mat4, Vec3, Vec4,
 
 use tracing::warn;
 
-use xrcomp::conf::load_config;
+use xrcomp::conf::XrcompConfig;
 
 use crate::window_store::{ShapeType, WindowEntry};
 
@@ -64,7 +64,7 @@ impl OutputStore {
     // than having any connection to where the windows are.
 
     // By default a new output is added to the right of the right-most output.
-    pub fn add_output(&mut self, output: &Output) {
+    pub fn add_output(&mut self, output: &Output, config: &XrcompConfig) {
         let output = output.clone();
 
         let mut rightmost = 0;
@@ -82,7 +82,7 @@ impl OutputStore {
         let mut oe = OutputEntry { output, location, camera: Camera::default() };
         match  oe.output_geometry() {
             Some(rect) => {
-                oe.camera = Camera::new_for_output_size(rect.size);
+                oe.camera = Camera::new_for_output_size(rect.size, config);
             }
             None => {
                 warn!("Output geometry could not be calculated for output {:?} using default camera", oe.output);
@@ -107,19 +107,19 @@ impl OutputStore {
     /// Updates the output's camera projection to match its current size, keeping the view as is.
     ///
     /// Must be called whenever the output's mode, scale, or transform changes.
-    pub fn update_camera_proj(&mut self, output: &Output) {
+    pub fn update_camera_proj(&mut self, output: &Output, config: &XrcompConfig) {
         let Some(oe) = self.output_entry_mut(output) else { return };
         let Some(geo) = oe.output_geometry() else { return };
         // e.g. a minimized host window, which would give a degenerate projection
         if geo.size.is_empty() { return; }
-        oe.camera.update_proj(geo.size);
+        oe.camera.update_proj(geo.size, config);
     }
 
     /// Updates every output's camera projection, for when the config changes.
-    pub fn update_all_camera_projs(&mut self) {
+    pub fn update_all_camera_projs(&mut self, config: &XrcompConfig) {
         let outputs: Vec<Output> = self.outputs().cloned().collect();
         for output in &outputs {
-            self.update_camera_proj(output);
+            self.update_camera_proj(output, config);
         }
     }
 
@@ -202,15 +202,14 @@ pub struct Camera {
 /// The Camera is built for a specific output rectangle and focal length combination, starting at the origin
 impl Camera {
     /// Constructs a new camera for the given output rectangle and focal length.
-    pub fn new_for_output_size(size: Size<i32, Logical>) -> Self {
+    pub fn new_for_output_size(size: Size<i32, Logical>, config: &XrcompConfig) -> Self {
         let mut new = Self::default();
         new.view = look_at_mat4(Vec3::ZERO, Vec3::new(0.0, 0.0, -1.0), Vec3::Y);
-        new.update_proj(size);
+        new.update_proj(size, config);
         new
     }
 
-    pub fn update_proj(&mut self, size: Size<i32, Logical>) {
-        let config = load_config().unwrap_or_default();
+    pub fn update_proj(&mut self, size: Size<i32, Logical>, config: &XrcompConfig) {
         self.do_update_proj(size, config.focal_length_pixels, config.near_to_focal_ratio, config.far_to_focal_ratio);
     }
 

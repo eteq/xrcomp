@@ -141,7 +141,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
     let mut state = State::new(&mut event_loop, display, data, ipc_socket_name);
     let shm_formats = state.backend_data.backend.renderer().shm_formats();
     state.shm_state.update_formats(shm_formats);
-    state.output_store.add_output(&output);
+    state.output_store.add_output(&output, &state.config);
 
     unsafe { std::env::set_var("WAYLAND_DISPLAY", &state.socket_name) };
 
@@ -159,7 +159,7 @@ pub fn run_winit(ipc_socket_name: Option<String>) {
                 }
                 output_clone.change_current_state(Some(mode), None, None, None);
                 output_clone.set_preferred(mode);
-                state.output_store.update_camera_proj(&output_clone);
+                state.output_store.update_camera_proj(&output_clone, &state.config);
             }
             WinitEvent::Input(event) => state.process_input_event(event),
             WinitEvent::Redraw | WinitEvent::Focus(_) => {}

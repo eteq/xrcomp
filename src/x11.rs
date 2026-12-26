@@ -145,7 +145,7 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
     state
         .shm_state
         .update_formats(state.backend_data.renderer.shm_formats());
-    state.output_store.add_output(&output);
+    state.output_store.add_output(&output, &state.config);
 
     unsafe { std::env::set_var("WAYLAND_DISPLAY", &state.socket_name) };
 
@@ -164,7 +164,7 @@ pub fn run_x11(ipc_socket_name: Option<String>) {
                 }
                 output_clone.change_current_state(Some(mode), None, None, None);
                 output_clone.set_preferred(mode);
-                state.output_store.update_camera_proj(&output_clone);
+                state.output_store.update_camera_proj(&output_clone, &state.config);
             }
             X11Event::PresentCompleted { .. } | X11Event::Refresh { .. } => {}
             X11Event::Input { event, .. } => state.process_input_event(event),
