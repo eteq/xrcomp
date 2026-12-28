@@ -44,11 +44,11 @@ use crate::{window_store::{WindowStore, ShapeType}, output_store::OutputStore};
 const VERTEX_SHADER: &str = r#"#version 100
 attribute vec3 a_pos;
 attribute vec2 a_tex;
-uniform mat4 u_mvp; 
+uniform mat4 u_pvm; 
 varying vec2 v_st;
 void main() {
     v_st = a_tex;
-    gl_Position = u_mvp * vec4(a_pos, 1.0);
+    gl_Position = u_pvm * vec4(a_pos, 1.0);
 }
 "#;
 
@@ -247,7 +247,7 @@ struct SceneGl {
     vbos: HashMap<ShapeType, (glow::Buffer, i32)>,
     a_pos: u32,
     a_tex: u32,
-    u_mvp: glow::UniformLocation,
+    u_pvm: glow::UniformLocation,
     u_tex: glow::UniformLocation,
     /// GLES 3+ supports instancing, which Smithay uses and leaves divisors set for.
     reset_divisor: bool,
@@ -286,9 +286,9 @@ impl SceneGl {
             let a_tex = gl
                 .get_attrib_location(program, "a_tex")
                 .ok_or("missing attribute a_tex")?;
-            let u_mvp = gl
-                .get_uniform_location(program, "u_mvp")
-                .ok_or("missing uniform u_mvp")?;
+            let u_pvm = gl
+                .get_uniform_location(program, "u_pvm")
+                .ok_or("missing uniform u_pvm")?;
             let u_tex = gl
                 .get_uniform_location(program, "u_tex")
                 .ok_or("missing uniform u_tex")?;
@@ -304,7 +304,7 @@ impl SceneGl {
                 vbos,
                 a_pos,
                 a_tex,
-                u_mvp,
+                u_pvm,
                 u_tex,
                 reset_divisor: gl.version().major >= 3,
             })
@@ -329,8 +329,8 @@ impl SceneGl {
                 };
                 gl.bind_texture(glow::TEXTURE_2D, Some(glow::NativeTexture(tex_id)));
 
-                let mvp = view_proj * *world_model_matrix;
-                gl.uniform_matrix_4_f32_slice(Some(&self.u_mvp), false, &mvp.to_cols_array());
+                let pvm = view_proj * *world_model_matrix;
+                gl.uniform_matrix_4_f32_slice(Some(&self.u_pvm), false, &pvm.to_cols_array());
 
                 gl.draw_arrays(SceneVertex::DRAW_MODE, 0, nverts);
             }
