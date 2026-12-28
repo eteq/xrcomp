@@ -269,6 +269,12 @@ impl Camera {
         self.set_view_proj(Some(newview), None);
     }
 
+    pub fn roll(&mut self, anglerad: f32) {
+        let anglerot = glam::Mat4::from_rotation_z(anglerad);
+        let newview = anglerot * self.view;
+        self.set_view_proj(Some(newview), None);
+    }
+
     /// The camera's position in world space.
     pub fn get_location(&self) -> Vec3 {
         // The view matrix is world -> camera, so the camera's position is in its inverse
@@ -278,5 +284,11 @@ impl Camera {
     pub fn get_orientation(&self) -> glam::Quat {
         let (_, rotation, _) = self.view.to_scale_rotation_translation();
         rotation
+    }
+
+    pub fn roll_to_y_up(&mut self) {
+        let up = self.view.inverse() * Vec4::Y;
+        let roll = up.x.atan2(up.y);
+        self.roll(-roll);
     }
 }

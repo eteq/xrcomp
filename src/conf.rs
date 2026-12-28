@@ -45,8 +45,8 @@ impl Default for XrcompConfig {
             pan_scaling: std::f64::consts::TAU, // tau=2pi
             pan_step_fraction: 0.01,
             cursor_color: String::from("#E64C1AFF"),
-            camera_pan_status_color: String::from("#0b6ae699"),
-            status_glow_width: 12.0,
+            camera_pan_status_color: String::from("#0be68799"),
+            status_glow_width: 16.0,
             focal_length_pixels: 1000.0,
             far_to_focal_ratio: 100.0,
             near_to_focal_ratio: 0.01,

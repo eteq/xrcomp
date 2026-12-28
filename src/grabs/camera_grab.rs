@@ -1,5 +1,7 @@
 //! A grab for the state of the compositor when the user is interactively 
 //! moving the camera via a pointer.
+//! While in place, the camera is panned around by mouse movement.  Right-click
+//! resets up to be +y, middle-click and drag to roll.  Left-click ends the grab.
 
 use crate::state::{Backend, State};
 use smithay::{
@@ -9,9 +11,10 @@ use smithay::{
         GestureSwipeUpdateEvent, MotionEvent, PointerGrab,
         PointerInnerHandle, RelativeMotionEvent, PointerHandle, GrabStartData as PointerGrabStartData,
     },
-    backend::input::InputTime,
+    backend::input::{InputTime, ButtonState},
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
+    
     utils::{Logical, Point, SERIAL_COUNTER, Serial},
 };
 
@@ -21,6 +24,8 @@ pub struct CameraPanGrab<BackendData: Backend + 'static> {
     output: Output,
     /// The scaling factor for converting pointer movement (in fractions of the screen size) to camera rotation in radians.
     pan_scaling: f64,
+    /// The last button that was pressed during the grab.
+    last_button: Option<u32>,
 }
 
 impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
@@ -35,7 +40,7 @@ impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
             button: 0,
             location: pointer.current_location(),
         };
-        Some(Self { start_data, output, pan_scaling })
+        Some(Self { start_data, output, pan_scaling, last_button: None })
     }
 
     /// Pan the camera based on the relative movement deltas.
@@ -51,6 +56,16 @@ impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
             }
             oe.camera.yaw(xrad as f32);
             oe.camera.pitch(yrad as f32);
+        }
+    }
+
+    fn do_roll(&self, state: &mut State<BackendData>, delta_x: f64, _delta_y: f64) {
+        if let Some(oe) = state.output_store.output_entry_mut(&self.output) {
+            let mut xrad = -delta_x * self.pan_scaling;
+            if state.config.invert_camera_pan {
+                xrad *= -1.0;
+            }
+            oe.camera.roll(xrad as f32);
         }
     }
 
@@ -103,7 +118,13 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for CameraP
         };
         let dx = event.delta.x / ogeo.size.w as f64;
         let dy = event.delta.y / ogeo.size.h as f64;
-        self.do_pan(data, dx, dy);
+        const BTN_MIDDLE: u32 = 0x112;
+        if self.last_button == Some(BTN_MIDDLE) {
+            // Middle button currently down, roll
+            self.do_roll(data, dx, dy)
+        } else {
+            self.do_pan(data, dx, dy);
+        }
 
         //don't forward on relative_motion since the grab should be handling it anyway
     }
@@ -115,22 +136,46 @@ impl<BackendData: Backend + 'static> PointerGrab<State<BackendData>> for CameraP
         event: &ButtonEvent,
     ) {
         // Do *not* forward the button event to the underlying pointer, since the grab is active.
-        // But all the buttons released means a click finished, which we use to trigger an end to the grab.
-        if handle.current_pressed().is_empty() {
-            self.finish_grab(data, handle, event.serial, event.time);
+
+        const BTN_LEFT: u32 = 0x110;
+        const BTN_RIGHT: u32 = 0x111;
+        // const BTN_MIDDLE: u32 = 0x112;
+
+        match event.state {
+            ButtonState::Pressed => {
+                self.last_button = Some(event.button);
+            }
+            ButtonState::Released => { 
+                if handle.current_pressed().is_empty() {
+                    if let Some(last_button) = self.last_button {
+                        if last_button == BTN_LEFT {
+                            // Left button released, stop the grab
+                            self.finish_grab(data, handle, event.serial, event.time);
+                        } else if last_button == BTN_RIGHT {
+                            // Right button released, reorient to y-up
+                             if let Some(oe) = data.output_store.output_entry_mut(&self.output) {
+                                oe.camera.roll_to_y_up();
+                            }
+                        } 
+                    }
+                    self.last_button = None;
+                }    
+            }
         }
     }
-
-    // The handlers below just forward on the events to the underlying pointer.
 
     fn axis(
         &mut self,
         data: &mut State<BackendData>,
-        handle: &mut PointerInnerHandle<'_, State<BackendData>>,
+        _handle: &mut PointerInnerHandle<'_, State<BackendData>>,
         details: AxisFrame,
     ) {
-        handle.axis(data, details)
+        // we invert here because axis 1 is the vertical scroll which is the more likely one.
+        // Also we scale to 15 being 1/100th since do_roll expects deltas that are small fractions
+        self.do_roll(data, -details.axis.1/1500., -details.axis.0/1500.);
     }
+
+    // The handlers below just forward on the events to the underlying pointer.
 
     fn gesture_swipe_begin(
         &mut self,
