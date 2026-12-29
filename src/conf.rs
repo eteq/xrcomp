@@ -9,12 +9,13 @@ pub struct XrcompConfig {
     pub quit_focused_window_key: char,
     pub reload_config_key: char,
     pub quit_compositor_key: char,
-    pub quit_compositor_key_timeout_ms: u32,
+    pub start_terminal_key: char,
     pub pan_left_key: char,
     pub pan_right_key: char,
     pub pan_up_key: char,
     pub pan_down_key: char,
     pub camera_pan_grab_key: char,
+    pub quit_compositor_key_timeout_ms: u32,
     pub pan_scaling: f64,
     pub pan_step_fraction: f64,
     pub invert_camera_pan: bool,
@@ -25,6 +26,7 @@ pub struct XrcompConfig {
     pub focal_length_pixels: f32,
     pub far_to_focal_ratio: f32,
     pub near_to_focal_ratio: f32,
+    pub start_terminal_command: String,
 }
 
 impl Default for XrcompConfig {
@@ -34,6 +36,7 @@ impl Default for XrcompConfig {
             quit_focused_window_key: 'q',
             reload_config_key: 'r',
             quit_compositor_key: 'x',
+            start_terminal_key: 't',
             pan_left_key: 'a',
             pan_right_key: 'd',
             pan_up_key: 'w',
@@ -50,6 +53,7 @@ impl Default for XrcompConfig {
             focal_length_pixels: 1000.0,
             far_to_focal_ratio: 100.0,
             near_to_focal_ratio: 0.01,
+            start_terminal_command: String::from("kitty"),
         }
     }
 }

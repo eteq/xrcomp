@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::{time::Instant, process::{Child, Command}};
 
 use smithay::{
     backend::input::{
@@ -9,6 +9,8 @@ use smithay::{
     },
     utils::{SERIAL_COUNTER, Serial},
 };
+
+use tracing::{info, warn};
 
 use crate::{
     state::{Backend, State},
@@ -48,6 +50,8 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                                 FilterResult::Intercept(CompositorAction::PanDown)
                             } else if handle.raw_syms().contains(&Keysym::from_char(state.config.camera_pan_grab_key)) {
                                 FilterResult::Intercept(CompositorAction::CameraPanGrab)
+                            } else if handle.raw_syms().contains(&Keysym::from_char(state.config.start_terminal_key)) {
+                                FilterResult::Intercept(CompositorAction::StartTerminal)
                             } else {
                                 FilterResult::Forward
                             }
@@ -244,6 +248,16 @@ pub fn do_compositor_action<B: Backend>(action: &CompositorAction, state: &mut S
         CompositorAction::PanUp => { pan_camera_vp(state, PanDirection::Up, state.config.pan_scaling * state.config.pan_step_fraction) },
         CompositorAction::PanDown => { pan_camera_vp(state, PanDirection::Down, state.config.pan_scaling * state.config.pan_step_fraction) },
         CompositorAction::CameraPanGrab => { camera_pan_grab(state) },
+        CompositorAction::StartTerminal => { match start_terminal(state) {
+            Ok(c) => {
+                info!("Started terminal with PID: {}", c.id());
+                Ok(())
+            },
+            Err(e) => {
+                warn!("Failed to start terminal: {:?}", e);
+                Err(())
+            }
+        } },
     }
 }
 
@@ -309,4 +323,13 @@ fn camera_pan_grab<B: Backend>(state: &mut State<B>) -> Result<(), ()> {
         };
     }
     Err(())
+}
+
+fn start_terminal<B: Backend>(state: &mut State<B>) -> std::io::Result<Child> {
+    let cmd_args: Vec<&str> = state.config.start_terminal_command.split_whitespace().collect();
+    let mut cmd = Command::new(cmd_args[0]);
+    for arg in &cmd_args[1..] {
+        cmd.arg(arg);
+    }
+    cmd.spawn()
 }
