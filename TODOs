@@ -11,7 +11,7 @@ These are an ongoing incomplete and non-exclusiuve list of known items necessary
 - [x] Grab-and-Move window
 - [x] Window resize
 - [x] auto config-updating/saving
-- [ ] Status highlights
+- [x] Status highlights
 - [ ] Full Screen rendering
 - [ ] tiling
 - [ ] Implement stereo SBS rendering
