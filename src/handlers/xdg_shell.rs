@@ -151,7 +151,17 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         .and_then(Output::from_resource)
         .or_else(|| self.get_focused_output());
 
-    match self.set_fullscreen(&surface, output.as_ref()) {
+    // Passing None on to set_fullscreen would unfullscreen the window instead
+    let Some(output) = output else {
+        warn!("Failed to set fullscreen: there are no outputs");
+        // The protocol wants a reply even if we can't fulfill the request
+        if surface.is_initial_configure_sent() {
+            surface.send_configure();
+        }
+        return;
+    };
+
+    match self.set_fullscreen(&surface, Some(&output)) {
         Ok(_) => {},
         Err(e) => warn!("Failed to set fullscreen: {}", e),
     }

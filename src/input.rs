@@ -349,7 +349,9 @@ fn toggle_fullscreen_window<B: Backend>(state: &mut State<B>, window: &Window) -
         let res = if is_fullscreen {
             state.set_fullscreen(&toplevel, None)
         } else {
-            state.set_fullscreen(&toplevel, state.get_focused_output().as_ref())
+            // Without any outputs there's nothing to fullscreen on, and None would mean unfullscreen
+            let output = state.get_focused_output().ok_or(())?;
+            state.set_fullscreen(&toplevel, Some(&output))
         };
         return res.map_err(|_e| { () });
     }
