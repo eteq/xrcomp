@@ -3,7 +3,7 @@
 use smithay::{
     output::Output, 
     desktop::Window,
-    utils::{Logical, Point, Rectangle, Size},
+    utils::{IsAlive, Logical, Point, Rectangle, Size},
 };
 use glam::{Mat4, Vec3, Vec4,
            camera::rh::{proj::opengl::perspective, view::look_at_mat4},
@@ -141,8 +141,21 @@ impl OutputStore {
         self.output_vec.iter().map(|e| &e.output)
     }
 
-    pub fn entries_mut(&mut self) -> impl Iterator<Item = &mut OutputEntry> {
+    /// Clears and returns the window's fullscreen state, or None if it isn't fullscreen on any output.
+    ///
+    /// Only updates our own records. Use `State::set_fullscreen` to also tell the client.
+    pub fn take_fullscreen(&mut self, window: &Window) -> Option<FullscreenState> {
         self.output_vec.iter_mut()
+            .find_map(|oe| oe.fullscreen.take_if(|fss| &fss.window == window))
+    }
+
+    /// Clears the fullscreen state of windows whose client surface is gone.
+    pub fn remove_dead_fullscreen(&mut self) {
+        for oe in &mut self.output_vec {
+            if oe.fullscreen.as_ref().is_some_and(|fss| !fss.window.alive()) {
+                oe.fullscreen = None;
+            }
+        }
     }
 
     pub fn output_entry(&self, output: &Output) -> Option<&OutputEntry> {

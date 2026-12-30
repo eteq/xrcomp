@@ -304,6 +304,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     /// Should be called periodically, ideally before every flush of the wayland clients.
     pub fn refresh(&mut self) {
         self.window_store.remove_dead_windows();
+        self.output_store.remove_dead_fullscreen();
 
         // Smithay only sends events for surfaces whose state changed, so repeating this is fine, and
         // needed to pick up new popups and subsurfaces.

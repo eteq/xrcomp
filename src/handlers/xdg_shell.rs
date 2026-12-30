@@ -49,6 +49,7 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         // `State::refresh` would also drop the window once it is dead, but doing it
         // here removes it right away instead of on the next refresh.
         if let Some(window) = self.window_store.find_toplevel(surface.wl_surface()).cloned() {
+            self.output_store.take_fullscreen(&window);
             self.window_store.remove_window(&window);
         }
     }
@@ -202,61 +203,13 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     }
 
     /// Sets the fullscreen state of the given toplevel surface.
-    /// If outputop is None, the surface will be unfullscreened.  If it is Some it will be fullscreened on that output
-    pub fn set_fullscreen(&mut self, surface: &ToplevelSurface, outputop: Option<&Output>) -> Result<(), &str> {
-        let Some(window) = self.window_store.find_toplevel(surface.wl_surface()) 
-            else { return Err("Window not found for the given surface"); };
-        
-        match outputop {
-            Some(output) => {
-                surface.with_pending_state(|state| {
-                    if let Some(ogeo) = self.output_store.output_geometry(output) {
-                        let original_size = state.size.clone();
-                        match self.output_store.output_entry_mut(output) {
-                            Some(oe) => {
-                                let fss = FullscreenState { window:window.clone(), original_size };
-                                oe.fullscreen = Some(fss);
-                            },
-                            None => { return Err("Output entry not found for fullscreen output"); }
-                        }
-
-                        // only set fullscreen state if we successfully found all the relevant info above
-                        state.size = Some(ogeo.size);
-                        state.states.set(xdg_toplevel::State::Fullscreen);
-                        Ok(())
-                    } else {
-                        return Err("Output geometry not found for fullscreen output");
-                    }
-                })?;
-            },
-            None => {
-                surface.with_pending_state(|state| {
-                    state.states.unset(xdg_toplevel::State::Fullscreen);
-
-                    let mut found_output = None;
-                    for oe in self.output_store.entries_mut() {
-                        if let Some(fss) = &oe.fullscreen {
-                            if &fss.window == window {
-                                found_output = Some(oe.output.clone());
-                                break;
-                            }
-                        }
-                    }
-                    match found_output {
-                        Some(output) => {
-                            let oe = self.output_store.output_entry_mut(&output).expect("just found output entry!");
-                            let fss = oe.fullscreen.take().expect("fullscreen state should exist since we just found it");
-                            state.size = fss.original_size;
-                            
-                            Ok(())
-                        },
-                        None => {
-                            Err("Failed to find fullscreen output for window")
-                        }
-                    }
-                })?;
-            }
-        }
+    /// If outputop is None, the surface will be unfullscreened.  If it is Some it will be fullscreened on that output,
+    /// replacing any other window that is fullscreen there.
+    pub fn set_fullscreen(&mut self, surface: &ToplevelSurface, outputop: Option<&Output>) -> Result<(), &'static str> {
+        let result = match outputop {
+            Some(output) => self.enter_fullscreen(surface, output),
+            None => self.exit_fullscreen(surface),
+        };
 
         // The protocol demands us to always send a configure at a fullscreen
         // request, regardless of we fulfilled or not.  This may not apply
@@ -265,7 +218,61 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             surface.send_configure();
         }
 
+        result
+    }
+
+    /// Only updates the pending state, use `set_fullscreen` to also send it to the client.
+    fn enter_fullscreen(&mut self, surface: &ToplevelSurface, output: &Output) -> Result<(), &'static str> {
+        // Look up everything that can fail first, so that a failure leaves the current state alone
+        let window = self.window_store.find_toplevel(surface.wl_surface()).cloned()
+            .ok_or("Window not found for the given surface")?;
+        let output_size = self.output_store.output_geometry(output)
+            .ok_or("Output geometry not found for fullscreen output")?
+            .size;
+
+        // If the window is already fullscreen (here or on another output), its current size is the
+        // fullscreen one, so hold on to the size from before that.
+        let original_size = match self.output_store.take_fullscreen(&window) {
+            Some(previous) => previous.original_size,
+            None => surface.with_pending_state(|state| state.size),
+        };
+
+        // The window itself was taken out above, so anything still here is a different window
+        let displaced = self.output_store.output_entry(output)
+            .and_then(|oe| oe.fullscreen.as_ref())
+            .and_then(|fss| fss.window.toplevel().cloned());
+        if let Some(displaced) = displaced {
+            // Not fatal: its entry gets replaced below either way
+            if let Err(e) = self.set_fullscreen(&displaced, None) {
+                warn!("Failed to unfullscreen the previous window: {}", e);
+            }
+        }
+
+        self.output_store.output_entry_mut(output)
+            .ok_or("Output entry not found for fullscreen output")?
+            .fullscreen = Some(FullscreenState { window, original_size });
+
+        surface.with_pending_state(|state| {
+            state.size = Some(output_size);
+            state.states.set(xdg_toplevel::State::Fullscreen);
+        });
         Ok(())
+    }
+
+    /// Only updates the pending state, use `set_fullscreen` to also send it to the client.
+    fn exit_fullscreen(&mut self, surface: &ToplevelSurface) -> Result<(), &'static str> {
+        let window = self.window_store.find_toplevel(surface.wl_surface())
+            .ok_or("Window not found for the given surface")?;
+        let previous = self.output_store.take_fullscreen(window);
+
+        surface.with_pending_state(|state| {
+            state.states.unset(xdg_toplevel::State::Fullscreen);
+            if let Some(fss) = &previous {
+                state.size = fss.original_size;
+            }
+        });
+
+        previous.map(|_| ()).ok_or("Failed to find fullscreen output for window")
     }
 }
 
