@@ -114,7 +114,8 @@ impl OutputStore {
 
     /// Updates the output's camera projection to match its current size, keeping the view as is.
     ///
-    /// Must be called whenever the output's mode, scale, or transform changes.
+    /// Use `State::output_resized` when the output's mode, scale, or transform changes, since that
+    /// also updates the window that is fullscreen on it.
     pub fn update_camera_proj(&mut self, output: &Output, config: &XrcompConfig) {
         let Some(oe) = self.output_entry_mut(output) else { return };
         let Some(geo) = oe.output_geometry() else { return };

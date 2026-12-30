@@ -17,10 +17,8 @@ use smithay::{
     },
     utils::Serial,
     wayland::{
-        compositor::with_states,
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
-            XdgToplevelSurfaceData,
         },
     },
 };
@@ -172,15 +170,14 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     /// Should be called on `WlSurface::commit`
     pub fn handle_commit(self: &mut State<BackendData>, surface: &WlSurface) {
         if let Some(window) = self.window_store.find_toplevel(surface).cloned() {
-            let initial_configure_sent = is_initial_configure_sent(surface);
+            let toplevel = window.toplevel().unwrap();
 
-            if !initial_configure_sent {
+            if !toplevel.is_initial_configure_sent() {
                 // The window isn't mapped yet, so it's not visible on any output to take the size from
                 let bounds = self.get_focused_output()
                     .and_then(|output| self.output_store.output_geometry(&output))
                     .map(|geo| geo.size);
 
-                let toplevel = window.toplevel().unwrap();
                 toplevel.with_pending_state(|state| {
                     state.bounds = bounds;
                     
@@ -214,7 +211,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         // The protocol demands us to always send a configure at a fullscreen
         // request, regardless of we fulfilled or not.  This may not apply
         // for maually triggered changes, but still just in case.
-        if is_initial_configure_sent(surface.wl_surface()) {
+        if surface.is_initial_configure_sent() {
             surface.send_configure();
         }
 
@@ -297,16 +294,4 @@ fn check_grab<BackendData: Backend + 'static>(
     }
 
     Some(start_data)
-}
-
-fn is_initial_configure_sent(surface: &WlSurface) -> bool {
-    with_states(surface, |states| {
-        states
-        .data_map
-        .get::<XdgToplevelSurfaceData>()
-        .unwrap()
-        .lock()
-        .unwrap()
-        .initial_configure_sent
-    })
 }

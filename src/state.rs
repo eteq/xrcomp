@@ -328,8 +328,38 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         self.popups.cleanup();
     }
 
+    /// Updates everything that depends on the output's size: its camera, and the window that is
+    /// fullscreen on it, if any.
+    ///
+    /// Must be called whenever the output's mode, scale, or transform changes.
+    pub fn output_resized(&mut self, output: &Output) {
+        self.output_store.update_camera_proj(output, &self.config);
+
+        let Some(oe) = self.output_store.output_entry(output) else { return };
+        let Some(geo) = oe.output_geometry() else { return };
+        // e.g. a minimized host window. A size of 0 would tell the client to pick its own size.
+        if geo.size.is_empty() { return; }
+        let Some(toplevel) = oe.fullscreen.as_ref().and_then(|fss| fss.window.toplevel()) else { return };
+
+        toplevel.with_pending_state(|state| state.size = Some(geo.size));
+        // Otherwise this will be sent with the initial configure
+        if toplevel.is_initial_configure_sent() {
+            toplevel.send_pending_configure();
+        }
+    }
+
     /// Removes an output, telling clients that their windows have left it.
     pub fn remove_output(&mut self, output: &Output) {
+        // The original size is stored with the output, so this has to happen before it is removed
+        let fullscreen = self.output_store.output_entry(output)
+            .and_then(|oe| oe.fullscreen.as_ref())
+            .and_then(|fss| fss.window.toplevel().cloned());
+        if let Some(toplevel) = fullscreen {
+            if let Err(e) = self.set_fullscreen(&toplevel, None) {
+                warn!("Failed to unfullscreen the window on a removed output: {}", e);
+            }
+        }
+
         // `refresh` only looks at outputs that are in the store, so it can't do this afterwards
         for window in self.window_store.windows() {
             window.output_leave(output);
