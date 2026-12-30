@@ -7,7 +7,9 @@ use smithay::{
         keyboard::{FilterResult, Keysym},
         pointer::{AxisFrame, ButtonEvent, MotionEvent, RelativeMotionEvent, Focus},
     },
+    desktop::Window,
     utils::{SERIAL_COUNTER, Serial},
+    reexports::wayland_protocols::xdg::shell::server::xdg_toplevel,
 };
 
 use tracing::{info, warn};
@@ -258,9 +260,15 @@ pub fn do_compositor_action<B: Backend>(action: &CompositorAction, state: &mut S
                 Err(())
             }
         } },
+        CompositorAction::ToggleFullscreen => { 
+            if let Some(fwin) = state.get_focused_window() {
+                toggle_fullscreen_window(state, &fwin)
+            } else {
+                Err(())
+            }
+        },
     }
 }
-
 
 fn quit_focused_window<B: Backend>(state: &mut State<B>) -> Result<(), ()> {
     if let Some(foucused) = state.get_focused_window() {
@@ -332,4 +340,18 @@ fn start_terminal<B: Backend>(state: &mut State<B>) -> std::io::Result<Child> {
         cmd.arg(arg);
     }
     cmd.spawn()
+}
+
+fn toggle_fullscreen_window<B: Backend>(state: &mut State<B>, window: &Window) -> Result<(), ()> {
+    if let Some(toplevel) = window.toplevel() {
+        let is_fullscreen = toplevel.with_pending_state(|s| s.states.contains(xdg_toplevel::State::Fullscreen));
+
+        let res = if is_fullscreen {
+            state.set_fullscreen(&toplevel, None)
+        } else {
+            state.set_fullscreen(&toplevel, state.get_focused_output().as_ref())
+        };
+        return res.map_err(|_e| { () });
+    }
+    Err(())
 }

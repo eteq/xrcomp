@@ -7,11 +7,12 @@ use smithay::{
         Seat,
         pointer::{Focus, GrabStartData as PointerGrabStartData},
     },
+    output::Output,
     reexports::{
         wayland_protocols::xdg::shell::server::xdg_toplevel,
         wayland_server::{
             Resource,
-            protocol::{wl_seat, wl_surface::WlSurface},
+            protocol::{wl_seat, wl_surface::WlSurface, wl_output::WlOutput},
         },
     },
     utils::Serial,
@@ -25,9 +26,12 @@ use smithay::{
 };
 use glam::{Mat4, Vec3};
 
+use tracing::warn;
+
 use crate::{
     grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
     state::{Backend, State},
+    output_store::FullscreenState,
 };
 
 impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
@@ -140,44 +144,34 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
             pointer.set_grab(self, PopupPointerGrab::new(&grab), serial, Focus::Keep);
         }
     }
+
+    fn fullscreen_request(&mut self, surface: ToplevelSurface, wl_output: Option<WlOutput>) {
+    // Use the output the client asked for, otherwise the focused one (which may or may not currently have the window, but that's ok)
+    let output = wl_output
+        .as_ref()
+        .and_then(Output::from_resource)
+        .or_else(|| self.get_focused_output());
+
+    match self.set_fullscreen(&surface, output.as_ref()) {
+        Ok(_) => {},
+        Err(e) => warn!("Failed to set fullscreen: {}", e),
+    }
 }
 
-fn check_grab<BackendData: Backend + 'static>(
-    seat: &Seat<State<BackendData>>,
-    surface: &WlSurface,
-    serial: Serial,
-) -> Option<PointerGrabStartData<State<BackendData>>> {
-    let pointer = seat.get_pointer()?;
-
-    if !pointer.has_grab(serial) {
-        return None;
+fn unfullscreen_request(&mut self, surface: ToplevelSurface) {
+    match self.set_fullscreen(&surface, None) {
+        Ok(_) => {},
+        Err(e) => warn!("Failed to unset fullscreen: {}", e),
     }
-
-    let start_data = pointer.grab_start_data()?;
-
-    let (focus, _) = start_data.focus.as_ref()?;
-    if !focus.id().same_client_as(&surface.id()) {
-        return None;
-    }
-
-    Some(start_data)
 }
 
-
+}
 
 impl<BackendData: Backend + 'static> State<BackendData> {
     /// Should be called on `WlSurface::commit`
     pub fn handle_commit(self: &mut State<BackendData>, surface: &WlSurface) {
         if let Some(window) = self.window_store.find_toplevel(surface).cloned() {
-            let initial_configure_sent = with_states(surface, |states| {
-                states
-                    .data_map
-                    .get::<XdgToplevelSurfaceData>()
-                    .unwrap()
-                    .lock()
-                    .unwrap()
-                    .initial_configure_sent
-            });
+            let initial_configure_sent = is_initial_configure_sent(surface);
 
             if !initial_configure_sent {
                 // The window isn't mapped yet, so it's not visible on any output to take the size from
@@ -206,4 +200,106 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             }
         }
     }
+
+    /// Sets the fullscreen state of the given toplevel surface.
+    /// If outputop is None, the surface will be unfullscreened.  If it is Some it will be fullscreened on that output
+    pub fn set_fullscreen(&mut self, surface: &ToplevelSurface, outputop: Option<&Output>) -> Result<(), &str> {
+        let Some(window) = self.window_store.find_toplevel(surface.wl_surface()) 
+            else { return Err("Window not found for the given surface"); };
+        
+        match outputop {
+            Some(output) => {
+                surface.with_pending_state(|state| {
+                    if let Some(ogeo) = self.output_store.output_geometry(output) {
+                        let original_size = state.size.clone();
+                        match self.output_store.output_entry_mut(output) {
+                            Some(oe) => {
+                                let fss = FullscreenState { window:window.clone(), original_size };
+                                oe.fullscreen = Some(fss);
+                            },
+                            None => { return Err("Output entry not found for fullscreen output"); }
+                        }
+
+                        // only set fullscreen state if we successfully found all the relevant info above
+                        state.size = Some(ogeo.size);
+                        state.states.set(xdg_toplevel::State::Fullscreen);
+                        Ok(())
+                    } else {
+                        return Err("Output geometry not found for fullscreen output");
+                    }
+                })?;
+            },
+            None => {
+                surface.with_pending_state(|state| {
+                    state.states.unset(xdg_toplevel::State::Fullscreen);
+
+                    let mut found_output = None;
+                    for oe in self.output_store.entries_mut() {
+                        if let Some(fss) = &oe.fullscreen {
+                            if &fss.window == window {
+                                found_output = Some(oe.output.clone());
+                                break;
+                            }
+                        }
+                    }
+                    match found_output {
+                        Some(output) => {
+                            let oe = self.output_store.output_entry_mut(&output).expect("just found output entry!");
+                            let fss = oe.fullscreen.take().expect("fullscreen state should exist since we just found it");
+                            state.size = fss.original_size;
+                            
+                            Ok(())
+                        },
+                        None => {
+                            Err("Failed to find fullscreen output for window")
+                        }
+                    }
+                })?;
+            }
+        }
+
+        // The protocol demands us to always send a configure at a fullscreen
+        // request, regardless of we fulfilled or not.  This may not apply
+        // for maually triggered changes, but still just in case.
+        if is_initial_configure_sent(surface.wl_surface()) {
+            surface.send_configure();
+        }
+
+        Ok(())
+    }
+}
+
+
+// Private utility functions
+fn check_grab<BackendData: Backend + 'static>(
+    seat: &Seat<State<BackendData>>,
+    surface: &WlSurface,
+    serial: Serial,
+) -> Option<PointerGrabStartData<State<BackendData>>> {
+    let pointer = seat.get_pointer()?;
+
+    if !pointer.has_grab(serial) {
+        return None;
+    }
+
+    let start_data = pointer.grab_start_data()?;
+
+    let (focus, _) = start_data.focus.as_ref()?;
+    if !focus.id().same_client_as(&surface.id()) {
+        return None;
+    }
+
+    Some(start_data)
+}
+
+fn is_initial_configure_sent(surface: &WlSurface) -> bool {
+    with_states(surface, |states| {
+        states
+        .data_map
+        .get::<XdgToplevelSurfaceData>()
+        .unwrap()
+        .lock()
+        .unwrap()
+        .initial_configure_sent
+    })
 }

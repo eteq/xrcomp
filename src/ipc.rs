@@ -85,4 +85,5 @@ pub enum CompositorAction {
     PanDown,
     CameraPanGrab,
     StartTerminal,
+    ToggleFullscreen,
 }

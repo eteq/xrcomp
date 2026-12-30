@@ -14,6 +14,9 @@
 //! for the `focal_plength_pixel`.  Windows appear at the focal plane for
 //! the output they start on, but can be moved in 3D space thereafter. 
 
+
+//TODO: do something with outputentry.fullscreen
+
 use std::{collections::HashMap, num::NonZeroU32, mem::offset_of, rc::Rc};
 
 use glam::{

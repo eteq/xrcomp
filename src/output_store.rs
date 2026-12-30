@@ -2,6 +2,7 @@
 
 use smithay::{
     output::Output, 
+    desktop::Window,
     utils::{Logical, Point, Rectangle, Size},
 };
 use glam::{Mat4, Vec3, Vec4,
@@ -15,10 +16,17 @@ use xrcomp::conf::XrcompConfig;
 use crate::window_store::{ShapeType, WindowEntry};
 
 #[derive(Clone, Debug)]
+pub struct FullscreenState {
+    pub window: Window,
+    pub original_size: Option<Size<i32, Logical>>,
+}
+
+#[derive(Clone, Debug)]
 pub struct OutputEntry {
     pub output: Output,
     pub location: Point<i32, Logical>,
     pub camera: Camera,
+    pub fullscreen: Option<FullscreenState>,
 }
 
 impl OutputEntry {
@@ -79,7 +87,7 @@ impl OutputStore {
         }
             
         let location = Point::from((rightmost, 0));
-        let mut oe = OutputEntry { output, location, camera: Camera::default() };
+        let mut oe = OutputEntry { output, location, camera: Camera::default(), fullscreen: None };
         match  oe.output_geometry() {
             Some(rect) => {
                 oe.camera = Camera::new_for_output_size(rect.size, config);
@@ -131,6 +139,10 @@ impl OutputStore {
 
     pub fn outputs(&self) -> impl Iterator<Item = &Output> {
         self.output_vec.iter().map(|e| &e.output)
+    }
+
+    pub fn entries_mut(&mut self) -> impl Iterator<Item = &mut OutputEntry> {
+        self.output_vec.iter_mut()
     }
 
     pub fn output_entry(&self, output: &Output) -> Option<&OutputEntry> {
