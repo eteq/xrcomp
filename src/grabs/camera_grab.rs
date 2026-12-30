@@ -3,7 +3,9 @@
 //! While in place, the camera is panned around by mouse movement.  Right-click
 //! resets up to be +y, middle-click and drag to roll.  Left-click ends the grab.
 
-use crate::state::{Backend, State};
+use crate::{state::{Backend, State},
+            output_store::OutputEntry,
+};
 use smithay::{
     input::pointer::{
         AxisFrame, ButtonEvent, GestureHoldBeginEvent, GestureHoldEndEvent, GesturePinchBeginEvent,
@@ -32,15 +34,23 @@ impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
     /// Sets up the grab, or returns None if the grab cannot be started.
     pub fn start(
         pointer: &PointerHandle<State<BackendData>>,
-        output: Output,
+        output_entry: &OutputEntry,
         pan_scaling: f64,
     ) -> Option<Self> {
+        if output_entry.fullscreen.is_some() {
+            // Cannot start a camera pan grab if the output is in fullscreen mode.
+            return None;
+        }
+
         let start_data = PointerGrabStartData {
             focus: None,
             button: 0,
             location: pointer.current_location(),
         };
-        Some(Self { start_data, output, pan_scaling, last_button: None })
+        let output = output_entry.output.clone();
+        let last_button = None;
+        
+        Some(Self { start_data, output, pan_scaling, last_button })
     }
 
     /// Pan the camera based on the relative movement deltas.

@@ -323,8 +323,11 @@ fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, rads
 fn camera_pan_grab<B: Backend>(state: &mut State<B>) -> Result<(), ()> {
     if let Some(output) = state.get_focused_output() {
         let pointer = state.pointer();
+        let Some(output_entry) = state.output_store.output_entry(&output) else {
+            return Err(());
+        };
 
-        if let Some(grab) = CameraPanGrab::start(&pointer, output, state.config.pan_scaling) {
+        if let Some(grab) = CameraPanGrab::start(&pointer, output_entry, state.config.pan_scaling) {
             let serial = SERIAL_COUNTER.next_serial();
             pointer.set_grab(state, grab, serial, Focus::Clear);
             return Ok(());
