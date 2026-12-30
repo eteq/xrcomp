@@ -69,6 +69,9 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
     }
 
     fn move_request(&mut self, surface: ToplevelSurface, seat: wl_seat::WlSeat, serial: Serial) {
+        // This would change the pose that the window goes back to after fullscreen
+        if is_fullscreen(&surface) { return }
+
         let seat = Seat::from_resource(&seat).unwrap();
         let wl_surface = surface.wl_surface();
 
@@ -86,6 +89,9 @@ impl<BackendData: Backend + 'static> XdgShellHandler for State<BackendData> {
         seat: wl_seat::WlSeat,
         serial: Serial,
         edges: xdg_toplevel::ResizeEdge) {
+        // A fullscreen window has to stay the size of its output
+        if is_fullscreen(&surface) { return }
+
         let seat = Seat::from_resource(&seat).unwrap();
         let wl_surface = surface.wl_surface();
 
@@ -285,6 +291,12 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
 
 // Private utility functions
+
+/// Whether we last decided that the window is fullscreen, even if the client hasn't caught up yet.
+fn is_fullscreen(surface: &ToplevelSurface) -> bool {
+    surface.with_pending_state(|state| state.states.contains(xdg_toplevel::State::Fullscreen))
+}
+
 fn check_grab<BackendData: Backend + 'static>(
     seat: &Seat<State<BackendData>>,
     surface: &WlSurface,
