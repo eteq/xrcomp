@@ -12,7 +12,7 @@ use smithay::{
 };
 use glam::{Mat4, Vec2,Vec3};
 
-use crate::{scene_renderer::SceneVertex, output_store::Camera};
+use crate::{scene_renderer::SceneVertex, output_store::{OutputEntry, Camera}};
 
 #[derive(Clone, Debug)]
 pub struct WindowEntry {
@@ -108,11 +108,13 @@ impl WindowStore {
     /// with the coordinates of the intersection point in logical pixels relative to the window's
     /// root surface's origin.
     /// Returns None if there's no window that accepts input under the pointer.
-    pub fn cast_ray_to_first_window(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(&Window, Point<f64, Logical>)> {
+    pub fn cast_ray_to_first_window(&self, pos: Point<f64, Logical>, output_entry: &OutputEntry, output_geo: Rectangle<i32, Logical>) -> Option<(&Window, Point<f64, Logical>)> {
         let mut closest_t = f32::INFINITY;
         let mut result = None;
         for we in self.window_entries() {
-            let Some((tex_coords, t)) = cast_ray_to_window(pos, camera, output_geo, we) else { continue };
+            if output_entry.fullscreen.as_ref().is_some_and(|f| &f.window != &we.window) { continue; }
+            
+            let Some((tex_coords, t)) = cast_ray_to_window(pos, &output_entry.camera, output_geo, we) else { continue };
 
             // Entries are back to front, so on a tie the later one is drawn on top and wins.
             // The tolerance is because coplanar windows don't give exactly equal t in f32.
@@ -138,8 +140,8 @@ impl WindowStore {
     ///
     /// Windows can be arbitrarily transformed, so the origin is only valid for this exact `pos`:
     /// it must be paired with an event at the same location.
-    pub fn surface_under(&self, pos: Point<f64, Logical>, camera: &Camera, output_geo: Rectangle<i32, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
-        let (window, window_pos) = self.cast_ray_to_first_window(pos, camera, output_geo)?;
+    pub fn surface_under(&self, pos: Point<f64, Logical>, output_entry: &OutputEntry, output_geo: Rectangle<i32, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
+        let (window, window_pos) = self.cast_ray_to_first_window(pos, output_entry, output_geo)?;
         let (wlsurface, surfaceloc) = window.surface_under(window_pos, WindowSurfaceType::ALL)?;
         let surface_local = window_pos - surfaceloc.to_f64();
 

@@ -239,15 +239,20 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         // Look up everything that can fail first, so that a failure leaves the current state alone
         let window = self.window_store.find_toplevel(surface.wl_surface()).cloned()
             .ok_or("Window not found for the given surface")?;
+        let window_model = self.window_store.get_entry(&window)
+            .ok_or("Window entry not found for fullscreen window")?.model;
+        let camera = self.output_store.output_entry(output)
+            .ok_or("Output entry not found for fullscreen output")?
+            .camera;
         let output_size = self.output_store.output_geometry(output)
             .ok_or("Output geometry not found for fullscreen output")?
             .size;
 
         // If the window is already fullscreen (here or on another output), its current size is the
         // fullscreen one, so hold on to the size from before that.
-        let original_size = match self.output_store.take_fullscreen(&window) {
-            Some(previous) => previous.original_size,
-            None => surface.with_pending_state(|state| state.size),
+        let (original_size, original_model_matrix) = match self.output_store.take_fullscreen(&window) {
+            Some(previous) => (previous.original_size, previous.original_model_matrix),
+            None => (surface.with_pending_state(|state| state.size), window_model.model_matrix),
         };
 
         // The window itself was taken out above, so anything still here is a different window
@@ -263,25 +268,36 @@ impl<BackendData: Backend + 'static> State<BackendData> {
 
         self.output_store.output_entry_mut(output)
             .ok_or("Output entry not found for fullscreen output")?
-            .fullscreen = Some(FullscreenState { window, original_size });
+            .fullscreen = Some(FullscreenState { window:window.clone(), original_size, original_model_matrix });
 
         surface.with_pending_state(|state| {
             state.size = Some(output_size);
             state.states.set(xdg_toplevel::State::Fullscreen);
         });
+        // set the model matrix to be at the right spot for the fullscreen window
+        let focal_length = camera.get_projection_focal_length(output_size.to_f64());
+        let window_entry_mut = self.window_store.get_entry_mut(&window)
+            .ok_or("Window entry not found for fullscreen window")?;
+        let trans_mat = Mat4::from_translation(Vec3::new(0.0, 0.0, -focal_length));
+        window_entry_mut.model.model_matrix = camera.get_view().inverse() * trans_mat;
+
         Ok(())
     }
 
     /// Only updates the pending state, use `set_fullscreen` to also send it to the client.
     fn exit_fullscreen(&mut self, surface: &ToplevelSurface) -> Result<(), &'static str> {
-        let window = self.window_store.find_toplevel(surface.wl_surface())
-            .ok_or("Window not found for the given surface")?;
-        let previous = self.output_store.take_fullscreen(window);
+        let windowc = self.window_store.find_toplevel(surface.wl_surface())
+            .ok_or("Window not found for the given surface")?.clone();
+        let window_entry = self.window_store.get_entry_mut(&windowc)
+            .ok_or("Window entry not found for fullscreen window")?;
+        
+        let previous = self.output_store.take_fullscreen(&windowc);
 
         surface.with_pending_state(|state| {
             state.states.unset(xdg_toplevel::State::Fullscreen);
             if let Some(fss) = &previous {
                 state.size = fss.original_size;
+                window_entry.model.model_matrix = fss.original_model_matrix;
             }
         });
 

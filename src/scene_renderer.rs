@@ -14,9 +14,6 @@
 //! for the `focal_plength_pixel`.  Windows appear at the focal plane for
 //! the output they start on, but can be moved in 3D space thereafter. 
 
-
-//TODO: do something with outputentry.fullscreen
-
 use std::{collections::HashMap, num::NonZeroU32, mem::offset_of, rc::Rc};
 
 use glam::{
@@ -118,19 +115,22 @@ impl SceneRenderer {
     ) -> Option<SceneElement> {
         let scale = Scale::from(output.current_scale().fractional_scale());
         let output_geo = output_store.output_geometry(output)?;
-        let camera = output_store.output_entry(output)?.camera;
+        let output_entry = output_store.output_entry(output)?;
 
         self.window_textures.retain(|window, _| window_store.windows().any(|w| w == window));
 
         let mut draw_windows = Vec::new();
         for window_entry in window_store.window_entries() {
             let window = &window_entry.window;
+
+            if output_entry.fullscreen.as_ref().is_some_and(|f| &f.window != window) { continue; }
+            
             let bbox = window.bbox_with_popups();
             if bbox.is_empty() { continue; }
 
             // Don't spend time on the texture of a window that this output can't see
             let world_model_matrix = window_entry.model.world_matrix(window);
-            if !camera.may_see(&world_model_matrix, window_entry.model.shape) { continue; }
+            if !output_entry.camera.may_see(&world_model_matrix, window_entry.model.shape) { continue; }
 
             let texture = match self.render_window_texture(renderer, window, bbox, scale) {
                 Ok(texture) => texture,
@@ -153,7 +153,7 @@ impl SceneRenderer {
             commit: self.commit,
             size: output_geo.size.to_physical_precise_round(scale),
             scenegl: Rc::clone(&self.scenegl),
-            view_proj: camera.get_viewproj(),
+            view_proj: output_entry.camera.get_viewproj(),
             draw_windows,
         })
     }

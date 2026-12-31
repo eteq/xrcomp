@@ -19,6 +19,7 @@ use crate::window_store::{ShapeType, WindowEntry};
 pub struct FullscreenState {
     pub window: Window,
     pub original_size: Option<Size<i32, Logical>>,
+    pub original_model_matrix: Mat4
 }
 
 #[derive(Clone, Debug)]
@@ -264,6 +265,22 @@ impl Camera {
     pub fn get_inv_viewproj(&self) -> Mat4 {
         self.inv_pv
     }
+
+    pub fn get_view(&self) -> Mat4 {
+        self.view
+    }
+
+    /// this returns the focal length in pixels for the given output size 
+    /// based on the current projection matrix.
+    /// The returned focal length is an average of the x and y components,
+    /// which should be similar but might not be if there is a mismatch 
+    /// between the design size and the provided size.
+    pub fn get_projection_focal_length(&self, size: Size<f64, Logical>) -> f32 {
+        let f1  = self.proj.x_axis[0]*size.w as f32/2.0;
+        let f2 = self.proj.y_axis[1]*size.h as f32/2.0;
+        (f1 + f2) / 2.0
+    }
+
 
     /// Whether any of a shape placed by `world_matrix` might be in the camera's view.
     ///

@@ -225,7 +225,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         let Some(output_geo) = oe.output_geometry() else { return };
 
         let window = self.window_store
-            .cast_ray_to_first_window(pos, &oe.camera, output_geo)
+            .cast_ray_to_first_window(pos, &oe, output_geo)
             .map(|(w, _)| w.clone());
 
         self.window_store.activate(window.as_ref());

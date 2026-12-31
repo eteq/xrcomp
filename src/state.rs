@@ -214,7 +214,7 @@ impl<BackendData: Backend + 'static> State<BackendData> {
     pub fn surface_under(&self, pos: Point<f64, Logical>) -> Option<(WlSurface, Point<f64, Logical>)> {
         let output = self.output_store.output_at_position(pos)?;
         let oe = self.output_store.output_entry(output).unwrap();
-        self.window_store.surface_under(pos, &oe.camera, oe.output_geometry()?)
+        self.window_store.surface_under(pos, &oe, oe.output_geometry()?)
     }
 
     pub fn pointer(&self) -> PointerHandle<Self> {
