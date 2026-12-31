@@ -58,6 +58,10 @@ impl<BackendData: Backend + 'static> MoveSurfaceGrab<BackendData> {
         Some(Self { start_data, window, output, grab_local, radius })
     }
 
+    pub fn window(&self) -> &Window {
+        &self.window
+    }
+
     fn move_to_pointer(&self, state: &mut State<BackendData>, pos: Point<f64, Logical>) -> Option<()> {
         let oe = state.output_store.output_entry(&self.output)?;
         let (ray_near, ray_far) = pointer_ray(pos, &oe.camera, oe.output_geometry()?);

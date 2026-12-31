@@ -53,6 +53,10 @@ impl<BackendData: Backend + 'static> CameraPanGrab<BackendData> {
         Some(Self { start_data, output, pan_scaling, last_button })
     }
 
+    pub fn output(&self) -> &Output {
+        &self.output
+    }
+
     /// Pan the camera based on the relative movement deltas.
     ///
     /// `delta_x` and `delta_y` are the normalized movement deltas relative to the output size.

@@ -308,6 +308,9 @@ pub enum PanDirection {
 fn pan_camera_vp<B: Backend>(state: &mut State<B>, direction: PanDirection, rads: f64) -> Result<(), ()> {
     if let Some(output) = state.get_focused_output() {
         if let Some(oe) = state.output_store.output_entry_mut(&output) {
+            // The fullscreen window is placed in front of where the camera is now, so it can't move
+            if oe.fullscreen.is_some() { return Err(()); }
+
             match direction {
                 PanDirection::Left => { oe.camera.yaw(-rads as f32); },
                 PanDirection::Right => { oe.camera.yaw(rads as f32); },

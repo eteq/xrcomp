@@ -96,6 +96,10 @@ impl<BackendData: Backend + 'static> ResizeSurfaceGrab<BackendData> {
             last_window_size: initial.size,
         })
     }
+
+    pub fn window(&self) -> &Window {
+        &self.window
+    }
 }
 
 /// The pointer-space point `pos` as seen through `output`, projected onto the plane the window was
@@ -400,6 +404,28 @@ impl ResizeSurfaceState {
             Self::Idle => None,
         }
     }
+}
+
+/// Ends the window's resize now, if there is one, rather than when the client commits the final size.
+/// Leaves the window where it would have ended up, and stops later commits from moving it.
+///
+/// Only updates the pending state, and doesn't end the grab itself.
+pub fn finish_resize_now(window_store: &mut WindowStore, window: &Window) -> Option<()> {
+    let toplevel = window.toplevel()?;
+    let (edges, initial) = ResizeSurfaceState::with(toplevel.wl_surface(), |state| match std::mem::take(state) {
+        ResizeSurfaceState::Resizing { edges, initial }
+        | ResizeSurfaceState::WaitingForLastCommit { edges, initial, .. } => Some((edges, initial)),
+        ResizeSurfaceState::Idle => None,
+    })?;
+
+    let size = toplevel.with_pending_state(|state| {
+        state.states.unset(xdg_toplevel::State::Resizing);
+        state.size
+    });
+    let model_matrix = initial.anchored_model_matrix(edges, size.unwrap_or(initial.size));
+    window_store.get_entry_mut(window)?.model.model_matrix = model_matrix;
+
+    Some(())
 }
 
 /// Should be called on `WlSurface::commit`, after `Window::on_commit` has updated the window's size

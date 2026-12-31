@@ -1,4 +1,5 @@
 use smithay::{
+    backend::input::InputTime,
     desktop::{
         PopupKeyboardGrab, PopupKind, PopupPointerGrab, PopupUngrabStrategy, Window,
         find_popup_root_surface,
@@ -15,7 +16,7 @@ use smithay::{
             protocol::{wl_seat, wl_surface::WlSurface, wl_output::WlOutput},
         },
     },
-    utils::Serial,
+    utils::{SERIAL_COUNTER, Serial},
     wayland::{
         shell::xdg::{
             PopupSurface, PositionerState, ToplevelSurface, XdgShellHandler, XdgShellState,
@@ -27,7 +28,7 @@ use glam::{Mat4, Vec3};
 use tracing::warn;
 
 use crate::{
-    grabs::{MoveSurfaceGrab, ResizeSurfaceGrab},
+    grabs::{CameraPanGrab, MoveSurfaceGrab, ResizeSurfaceGrab, resize_grab::finish_resize_now},
     state::{Backend, State},
     output_store::FullscreenState,
 };
@@ -239,14 +240,18 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         // Look up everything that can fail first, so that a failure leaves the current state alone
         let window = self.window_store.find_toplevel(surface.wl_surface()).cloned()
             .ok_or("Window not found for the given surface")?;
-        let window_model = self.window_store.get_entry(&window)
-            .ok_or("Window entry not found for fullscreen window")?.model;
         let camera = self.output_store.output_entry(output)
             .ok_or("Output entry not found for fullscreen output")?
             .camera;
         let output_size = self.output_store.output_geometry(output)
             .ok_or("Output geometry not found for fullscreen output")?
             .size;
+
+        // Has to be before getting the window's current size and pose, since it can change them
+        self.end_grabs_for_fullscreen(&window, output);
+
+        let window_model = self.window_store.get_entry(&window)
+            .ok_or("Window entry not found for fullscreen window")?.model;
 
         // If the window is already fullscreen (here or on another output), its current size is the
         // fullscreen one, so hold on to the size from before that.
@@ -282,6 +287,23 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         window_entry_mut.model.model_matrix = camera.get_view().inverse() * trans_mat;
 
         Ok(())
+    }
+
+    /// Ends anything in progress that would move or resize the window, or move the output's camera.
+    fn end_grabs_for_fullscreen(&mut self, window: &Window, output: &Output) {
+        let pointer = self.pointer();
+        let conflicts = pointer.with_grab(|_, grab| {
+            grab.downcast_ref::<MoveSurfaceGrab<BackendData>>().is_some_and(|g| g.window() == window)
+                || grab.downcast_ref::<ResizeSurfaceGrab<BackendData>>().is_some_and(|g| g.window() == window)
+                || grab.downcast_ref::<CameraPanGrab<BackendData>>().is_some_and(|g| g.output() == output)
+        }).unwrap_or(false);
+        if conflicts {
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), InputTime::now());
+            pointer.frame(self);
+        }
+
+        // Also needed without a grab, as the client may not have committed the final size yet
+        finish_resize_now(&mut self.window_store, window);
     }
 
     /// Only updates the pending state, use `set_fullscreen` to also send it to the client.
