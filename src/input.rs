@@ -54,6 +54,8 @@ impl<BackendData: Backend + 'static> State<BackendData> {
                                 FilterResult::Intercept(CompositorAction::CameraPanGrab)
                             } else if handle.raw_syms().contains(&Keysym::from_char(state.config.start_terminal_key)) {
                                 FilterResult::Intercept(CompositorAction::StartTerminal)
+                            } else if handle.raw_syms().contains(&Keysym::from_char(state.config.toggle_fullscreen_key)) {
+                                FilterResult::Intercept(CompositorAction::ToggleFullscreen)
                             } else {
                                 FilterResult::Forward
                             }
