@@ -12,7 +12,7 @@ These are an ongoing incomplete and non-exclusiuve list of known items necessary
 - [x] Window resize
 - [x] auto config-updating/saving
 - [x] Status highlights
-- [ ] Full Screen rendering
+- [x] Full Screen rendering
 - [ ] tiling
 - [ ] Implement stereo SBS rendering
 - [ ] Implement glasses-based orientation tracking
