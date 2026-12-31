@@ -257,7 +257,13 @@ impl<BackendData: Backend + 'static> State<BackendData> {
         // fullscreen one, so hold on to the size from before that.
         let (original_size, original_model_matrix) = match self.output_store.take_fullscreen(&window) {
             Some(previous) => (previous.original_size, previous.original_model_matrix),
-            None => (surface.with_pending_state(|state| state.size), window_model.model_matrix),
+            None => {
+                // If the client picked its own size, save what it picked, since it might not remember it.
+                // The geometry is empty if the window hasn't been drawn yet, so then still let the client pick.
+                let original_size = surface.with_pending_state(|state| state.size)
+                    .or_else(|| Some(window.geometry().size).filter(|size| !size.is_empty()));
+                (original_size, window_model.model_matrix)
+            },
         };
 
         // The window itself was taken out above, so anything still here is a different window
@@ -319,9 +325,11 @@ impl<BackendData: Backend + 'static> State<BackendData> {
             state.states.unset(xdg_toplevel::State::Fullscreen);
             if let Some(fss) = &previous {
                 state.size = fss.original_size;
-                window_entry.model.model_matrix = fss.original_model_matrix;
             }
         });
+        if let Some(fss) = &previous {
+            window_entry.model.model_matrix = fss.original_model_matrix;
+        }
 
         previous.map(|_| ()).ok_or("Failed to find fullscreen output for window")
     }
