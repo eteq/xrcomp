@@ -16,6 +16,7 @@ These are an ongoing incomplete and non-exclusiuve list of known items necessary
 - [ ] tiling
 - [ ] Implement stereo SBS rendering
 - [ ] Implement glasses-based orientation tracking
+- [ ] Show child windows (e.g. dialogs, via `toplevel.parent()`) in front of the parent.  Also don't hide them in fullscreen
 - [ ] Cursor options?
 - [ ] static low-motion mode w/ only-damaged buffer updates? (depends on performance targets for alpha)
 - [ ] Implement alternative stereo approaches?
